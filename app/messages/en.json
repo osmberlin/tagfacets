@@ -14,11 +14,18 @@
   "total_all": "objects have tags",
   "total_matching": [
     {
-      "declarations": ["input count", "local countPlural = count: plural"],
-      "selectors": ["countPlural"],
+      "declarations": [
+        "input n",
+        "input count",
+        "local nPlural = n: plural",
+        "local countPlural = count: plural"
+      ],
+      "selectors": ["nPlural", "countPlural"],
       "match": {
-        "countPlural=one": "objects match this condition",
-        "countPlural=other": "objects match all {count} conditions"
+        "nPlural=one, countPlural=one": "object matches this condition",
+        "nPlural=one, countPlural=other": "object matches all {count} conditions",
+        "nPlural=other, countPlural=one": "objects match this condition",
+        "nPlural=other, countPlural=other": "objects match all {count} conditions"
       }
     }
   ],
@@ -58,9 +65,52 @@
   "cross_choose": "Add a second key",
   "cross_remove": "Remove the second key",
   "cross_caption": "{row} by {column}",
-  "breakdown_sentence": "{count} of {total} objects ({share}) have the key {key}, with {distinct} different values.",
-  "items_sentence": "{count} of {total} objects ({share}) have the key {key}, with {distinct} different entries. An object counts once for each of its entries.",
-  "other_values": "{count} other values",
+  "breakdown_sentence": [
+    {
+      "declarations": [
+        "input count",
+        "input total",
+        "input share",
+        "input key",
+        "input distinct",
+        "input n",
+        "local nPlural = n: plural"
+      ],
+      "selectors": ["nPlural"],
+      "match": {
+        "nPlural=one": "{count} of {total} objects ({share}) have the key {key}, all with the same value.",
+        "nPlural=other": "{count} of {total} objects ({share}) have the key {key}, with {distinct} different values."
+      }
+    }
+  ],
+  "items_sentence": [
+    {
+      "declarations": [
+        "input count",
+        "input total",
+        "input share",
+        "input key",
+        "input distinct",
+        "input n",
+        "local nPlural = n: plural"
+      ],
+      "selectors": ["nPlural"],
+      "match": {
+        "nPlural=one": "{count} of {total} objects ({share}) have the key {key}, with one entry.",
+        "nPlural=other": "{count} of {total} objects ({share}) have the key {key}, with {distinct} different entries. An object counts once for each of its entries."
+      }
+    }
+  ],
+  "other_values": [
+    {
+      "declarations": ["input n", "input count", "local nPlural = n: plural"],
+      "selectors": ["nPlural"],
+      "match": {
+        "nPlural=one": "1 other value",
+        "nPlural=other": "{count} other values"
+      }
+    }
+  ],
   "without_key": "without {key}",
   "add_filter_title": "Only objects with {filter}",
   "value_heading": "Value",
@@ -68,19 +118,66 @@
   "key_heading": "Key",
   "count_heading": "Objects",
   "keys_title": "Keys on these objects",
-  "keys_sentence": "{distinct} different keys occur.",
+  "keys_sentence": [
+    {
+      "declarations": ["input n", "input distinct", "local nPlural = n: plural"],
+      "selectors": ["nPlural"],
+      "match": {
+        "nPlural=one": "One key occurs.",
+        "nPlural=other": "{distinct} different keys occur."
+      }
+    }
+  ],
   "keys_split": "Split by {key}",
   "cells_label": "Show in the table",
   "cells_count": "Objects",
   "cells_row": "% of row",
   "cells_column": "% of column",
-  "cell_hint": "Rows show {row}, columns show {column}. Darker cells hold a larger share.",
-  "cell_sentence": "{count} objects have {row} and {column}. That is {rowShare} of the row and {columnShare} of the column.",
+  "cell_sentence": [
+    {
+      "declarations": [
+        "input n",
+        "input count",
+        "input row",
+        "input column",
+        "input rowShare",
+        "input columnShare",
+        "local nPlural = n: plural"
+      ],
+      "selectors": ["nPlural"],
+      "match": {
+        "nPlural=one": "1 object has {row} and {column}. That is {rowShare} of the row and {columnShare} of the column.",
+        "nPlural=other": "{count} objects have {row} and {column}. That is {rowShare} of the row and {columnShare} of the column."
+      }
+    }
+  ],
   "bucket_other": "other values",
   "bucket_missing": "missing",
   "sum": "Total",
   "footer_wiki": "Descriptions:",
   "footer_taginfo": "via",
-  "used_by_projects": "{count} projects list this key.",
-  "wiki_link": "Wiki"
+  "used_by_projects": [
+    {
+      "declarations": ["input n", "input count", "local nPlural = n: plural"],
+      "selectors": ["nPlural"],
+      "match": {
+        "nPlural=one": "One project lists this key.",
+        "nPlural=other": "{count} projects list this key."
+      }
+    }
+  ],
+  "wiki_link": "Wiki",
+  "ignored_parts": "This link contains parts that mean nothing here. They were left out: {parts}",
+  "unknown_dataset": "There is no data for “{id}” here",
+  "unknown_dataset_choose": "Choose one of these datasets for the same question:",
+  "list_ends": "The list ends after the {count} most frequent entries. Add a condition to see others.",
+  "without_key_title": "Only objects without {key}",
+  "item_title": "Only objects with {item} in {key}",
+  "cross_by": "Second key: {key}",
+  "unknown_keys": "No object in this data has the key {keys}.",
+  "has_no_key": "no {key}",
+  "has_other_value": "another value for {key}",
+  "has_empty_value": "an empty value for {key}",
+  "cell_hint_row": "Rows show {row}, columns show {column}. The darker a cell, the larger its share of the row.",
+  "cell_hint_column": "Rows show {row}, columns show {column}. The darker a cell, the larger its share of the column."
 }

@@ -1,24 +1,35 @@
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
+import { twJoin } from 'tailwind-merge'
 import { breakdownQuery, type Selection } from '@/api/queries'
 import { kindLabel, valueLabel } from '@/filter/describe-filter'
-import { type Filter, type FilterKind, filterKinds } from '@/filter/filter'
+import { type Filter, type FilterKind, filterKinds, mainFilterOn } from '@/filter/filter'
 import * as m from '@/paraglide/messages'
 import { Button } from '@/shared/button'
+import { inputClasses } from '@/shared/classes'
 import { formatCount } from '@/shared/format'
 import { KeyList } from './key-list'
 
-const inputClasses =
-  'form-input block w-full rounded-md border-zinc-300 text-sm focus:border-blue-700 focus:ring-blue-700'
+type AddProps = {
+  selection: Selection
+  /** `replaced` is the position of the condition that the new one stands for. */
+  onApply: (filter: Filter, replaced?: number) => void
+}
 
-type AddProps = { selection: Selection; onAdd: (filter: Filter) => void }
-
-/** First choose a key, then the condition on it. */
-export const AddFilter = ({ selection, onAdd }: AddProps) => {
+/** First choose a key, then the condition on it. Continues a condition the key already has. */
+export const AddFilter = ({ selection, onApply }: AddProps) => {
   const [key, setKey] = useState<string>()
   if (key === undefined) return <KeyList selection={selection} onSelect={setKey} />
-  const initial: Filter = { key, kind: 'in', values: [] }
-  return <FilterEditor initial={initial} selection={selection} onApply={onAdd} />
+  const at = mainFilterOn(selection.filters, key)
+  const existing = selection.filters[at]
+  if (!existing) {
+    const initial: Filter = { key, kind: 'in', values: [] }
+    return <FilterEditor initial={initial} selection={selection} onApply={onApply} />
+  }
+  const others = { ...selection, filters: selection.filters.filter((_, i) => i !== at) }
+  return (
+    <FilterEditor initial={existing} selection={others} onApply={(filter) => onApply(filter, at)} />
+  )
 }
 
 type EditorProps = {
@@ -32,6 +43,8 @@ export const FilterEditor = ({ initial, selection, onApply }: EditorProps) => {
   const { key } = initial
   const [kind, setKind] = useState<FilterKind>(initial.kind)
   const [values, setValues] = useState(initial.values)
+  // Not after a change of kind: that would pull the focus out of the select.
+  const [focusField, setFocusField] = useState(true)
   const picksValues = kind === 'in' || kind === 'not-in'
   const writesText = kind === 'contains' || kind === 'item'
   const complete = picksValues ? values.length > 0 : !writesText || (values[0] ?? '').trim() !== ''
@@ -39,6 +52,7 @@ export const FilterEditor = ({ initial, selection, onApply }: EditorProps) => {
   const changeKind = (next: FilterKind) => {
     const lists = (k: FilterKind) => k === 'in' || k === 'not-in'
     setKind(next)
+    setFocusField(false)
     if (lists(kind) !== lists(next)) setValues([])
   }
 
@@ -53,7 +67,7 @@ export const FilterEditor = ({ initial, selection, onApply }: EditorProps) => {
       <h2 className="font-mono text-sm font-semibold break-all">{key}</h2>
       <select
         aria-label={m.filter_kind_label()}
-        className="block w-full cursor-pointer form-select rounded-md border-zinc-300 text-sm focus:border-blue-700 focus:ring-blue-700"
+        className={twJoin('cursor-pointer form-select', inputClasses)}
         value={kind}
         onChange={(event) => {
           const next = filterKinds.find((k) => k === event.target.value)
@@ -67,15 +81,21 @@ export const FilterEditor = ({ initial, selection, onApply }: EditorProps) => {
         ))}
       </select>
       {picksValues && (
-        <ValuePicker filterKey={key} selection={selection} picked={values} onChange={setValues} />
+        <ValuePicker
+          filterKey={key}
+          selection={selection}
+          picked={values}
+          onChange={setValues}
+          autoFocus={focusField}
+        />
       )}
       {writesText && (
         <>
           <input
             type="text"
-            autoFocus
+            autoFocus={focusField}
             aria-label={kindLabel(kind)}
-            className={inputClasses}
+            className={twJoin('form-input', inputClasses)}
             value={values[0] ?? ''}
             onChange={(event) => setValues([event.target.value])}
           />
@@ -96,27 +116,44 @@ type PickerProps = {
   selection: Selection
   picked: string[]
   onChange: (values: string[]) => void
+  autoFocus: boolean
 }
 
-const ValuePicker = ({ filterKey, selection, picked, onChange }: PickerProps) => {
+const ValuePicker = ({ filterKey, selection, picked, onChange, autoFocus }: PickerProps) => {
   const [text, setText] = useState('')
-  const { data, error } = useQuery(breakdownQuery(selection, { key: filterKey, limit: 50, text }))
+  const queryClient = useQueryClient()
+  const query = breakdownQuery(selection, { key: filterKey, limit: 50, text })
+  const { data, error, isPlaceholderData } = useQuery(query)
   const found = (data?.values ?? []).filter(({ value }) => !picked.includes(value))
   const options = [...picked.map((value) => ({ value, count: undefined })), ...found]
+
+  /** Pick the best match for the text, also when its answer is still on the way. */
+  const pickFirst = async () => {
+    const { values } = await queryClient.fetchQuery(query)
+    const first = values.find(({ value }) => !picked.includes(value))
+    if (first) onChange([...picked, first.value])
+    setText('')
+  }
 
   return (
     <>
       <input
         type="search"
-        autoFocus
+        autoFocus={autoFocus}
         aria-label={m.value_search()}
         placeholder={m.value_search()}
-        className={inputClasses}
+        className={twJoin('form-input', inputClasses)}
         value={text}
         onChange={(event) => setText(event.target.value)}
+        onKeyDown={(event) => {
+          // With an empty field, Return applies the condition.
+          if (event.key !== 'Enter' || text === '') return
+          event.preventDefault()
+          void pickFirst()
+        }}
       />
       {error && <p className="text-sm text-red-700">{error.message}</p>}
-      <ul className="max-h-64 overflow-y-auto">
+      <ul className={twJoin('max-h-64 overflow-y-auto', isPlaceholderData && 'opacity-50')}>
         {options.map(({ value, count }) => (
           <li key={value}>
             <label className="flex cursor-pointer items-center gap-2 rounded-md px-1 py-1 text-sm hover:bg-zinc-50">

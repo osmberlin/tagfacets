@@ -5,6 +5,13 @@ const quote = (text: string) => `"${text.replaceAll('\\', '\\\\').replaceAll('"'
 const literal = (text: string) => text.replaceAll(/[\\^$.|?*+()[\]{}]/g, '\\$&')
 const anyOf = (values: string[]) => `^(${values.map(literal).join('|')})$`
 
+/** The items of a list, as `split` in `crates/core/src/items.rs` finds them. */
+const splitItems = (text: string) =>
+  text
+    .split(/[;,|]/)
+    .map((part) => part.trim().replace(/^[A-Z]{2}:\s*/, ''))
+    .filter((item) => item !== '')
+
 const condition = ({ key, kind, values }: Filter) => {
   const name = quote(key)
   const first = values[0] ?? ''
@@ -14,13 +21,19 @@ const condition = ({ key, kind, values }: Filter) => {
     case 'missing':
       return `[!${name}]`
     case 'in':
-      return values.length === 1 ? `[${name}=${quote(first)}]` : `[${name}~${quote(anyOf(values))}]`
+      return values.length === 1 && first !== ''
+        ? `[${name}=${quote(first)}]`
+        : `[${name}~${quote(anyOf(values))}]`
     case 'not-in':
       return `[${name}][${name}!~${quote(anyOf(values))}]`
     case 'contains':
       return `[${name}~${quote(literal(first))},i]`
     case 'item':
-      return `[${name}~${quote(`(^|[^A-Za-z0-9.-])${literal(first)}($|[^A-Za-z0-9.-])`)},i]`
+      return splitItems(first)
+        .map(
+          (item) => `[${name}~${quote(`(^|[;,|]) *([a-z]{2}: *)?${literal(item)} *($|[;,|])`)},i]`,
+        )
+        .join('')
   }
 }
 

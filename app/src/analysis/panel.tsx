@@ -4,19 +4,24 @@ import * as m from '@/paraglide/messages'
 type Props = {
   title: string
   controls?: React.ReactNode
-  /** The content still belongs to the previous question. */
-  stale?: boolean
   children: React.ReactNode
 }
 
-export const Panel = ({ title, controls, stale, children }: Props) => (
+export const Panel = ({ title, controls, children }: Props) => (
   <section className="rounded-xl bg-white p-4 shadow-xs ring-1 ring-zinc-200">
     <div className="mb-3 flex flex-wrap items-center gap-2">
       <h2 className="mr-auto text-base font-semibold">{title}</h2>
       {controls}
     </div>
-    <div className={twJoin('transition-opacity', stale && 'opacity-50')}>{children}</div>
+    {children}
   </section>
+)
+
+/** Dims numbers that still belong to the previous question. */
+export const Stale = ({ when, children }: { when: boolean; children: React.ReactNode }) => (
+  <div aria-busy={when} className={twJoin('transition-opacity', when && 'opacity-50')}>
+    {children}
+  </div>
 )
 
 export const ErrorNote = ({ error }: { error: Error }) => (

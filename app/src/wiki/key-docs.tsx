@@ -2,7 +2,7 @@ import { ArrowTopRightOnSquareIcon } from '@heroicons/react/16/solid'
 import { useQuery } from '@tanstack/react-query'
 import { docsQuery } from '@/api/queries'
 import * as m from '@/paraglide/messages'
-import { formatCount } from '@/shared/format'
+import { counted } from '@/shared/format'
 import { StatusBadge } from './status-badge'
 import { wikiPage, wikiUrl } from './wiki-page'
 
@@ -15,7 +15,7 @@ export const KeyDocs = ({ name }: { name: string }) => {
     <p className="mb-2 text-sm text-zinc-600">
       <span className="font-mono font-medium text-zinc-800">{name}</span>{' '}
       {data.key.status && <StatusBadge entry={data.key} />} {page.description}{' '}
-      {data.key.projects > 0 && m.used_by_projects({ count: formatCount(data.key.projects) })}{' '}
+      {data.key.projects > 0 && m.used_by_projects(counted(data.key.projects))}{' '}
       <a
         href={wikiUrl(page.title)}
         target="_blank"

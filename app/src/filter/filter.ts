@@ -79,17 +79,23 @@ export const formatFilter = ({ key: rawKey, kind, values }: Filter) => {
   }
 }
 
-/**
- * Add a condition. It replaces earlier ones on the same key, except where several make sense
- * together: a value can contain two texts or two items.
- */
-export const addFilter = (filters: Filter[], added: Filter) => {
-  const stacks = ({ kind }: Filter) => kind === 'contains' || kind === 'item'
-  const addedText = formatFilter(added)
-  const kept = filters.filter((filter) =>
-    filter.key === added.key
-      ? stacks(added) && stacks(filter) && formatFilter(filter) !== addedText
-      : true,
-  )
-  return [...kept, added]
+/** Whether everything that matches `added` also matches `filter`. Only knows the common cases. */
+const implies = (added: Filter, filter: Filter) => {
+  if (added.key !== filter.key) return false
+  if (formatFilter(added) === formatFilter(filter)) return true
+  if (filter.kind === 'exists') return added.kind !== 'missing'
+  if (added.kind !== 'in') return false
+  if (filter.kind === 'in') return added.values.every((value) => filter.values.includes(value))
+  if (filter.kind === 'not-in') return !added.values.some((value) => filter.values.includes(value))
+  return false
 }
+
+/** Add a condition to the others. Drops those that say nothing more next to the new one. */
+export const narrow = (filters: Filter[], added: Filter) => [
+  ...filters.filter((filter) => !implies(added, filter)),
+  added,
+]
+
+/** A key has one condition that says which values count. Texts and items come on top of it. */
+export const mainFilterOn = (filters: Filter[], key: string) =>
+  filters.findIndex((f) => f.key === key && f.kind !== 'contains' && f.kind !== 'item')

@@ -14,11 +14,18 @@
   "total_all": "Objekte haben Tags",
   "total_matching": [
     {
-      "declarations": ["input count", "local countPlural = count: plural"],
-      "selectors": ["countPlural"],
+      "declarations": [
+        "input n",
+        "input count",
+        "local nPlural = n: plural",
+        "local countPlural = count: plural"
+      ],
+      "selectors": ["nPlural", "countPlural"],
       "match": {
-        "countPlural=one": "Objekte erfüllen diese Bedingung",
-        "countPlural=other": "Objekte erfüllen alle {count} Bedingungen"
+        "nPlural=one, countPlural=one": "Objekt erfüllt diese Bedingung",
+        "nPlural=one, countPlural=other": "Objekt erfüllt alle {count} Bedingungen",
+        "nPlural=other, countPlural=one": "Objekte erfüllen diese Bedingung",
+        "nPlural=other, countPlural=other": "Objekte erfüllen alle {count} Bedingungen"
       }
     }
   ],
@@ -58,9 +65,52 @@
   "cross_choose": "Zweiten Key hinzufügen",
   "cross_remove": "Zweiten Key entfernen",
   "cross_caption": "{row} nach {column}",
-  "breakdown_sentence": "{count} von {total} Objekten ({share}) haben den Key {key}, mit {distinct} verschiedenen Werten.",
-  "items_sentence": "{count} von {total} Objekten ({share}) haben den Key {key}, mit {distinct} verschiedenen Einträgen. Ein Objekt zählt für jeden seiner Einträge einmal.",
-  "other_values": "{count} andere Werte",
+  "breakdown_sentence": [
+    {
+      "declarations": [
+        "input count",
+        "input total",
+        "input share",
+        "input key",
+        "input distinct",
+        "input n",
+        "local nPlural = n: plural"
+      ],
+      "selectors": ["nPlural"],
+      "match": {
+        "nPlural=one": "{count} von {total} Objekten ({share}) haben den Key {key}, alle mit demselben Wert.",
+        "nPlural=other": "{count} von {total} Objekten ({share}) haben den Key {key}, mit {distinct} verschiedenen Werten."
+      }
+    }
+  ],
+  "items_sentence": [
+    {
+      "declarations": [
+        "input count",
+        "input total",
+        "input share",
+        "input key",
+        "input distinct",
+        "input n",
+        "local nPlural = n: plural"
+      ],
+      "selectors": ["nPlural"],
+      "match": {
+        "nPlural=one": "{count} von {total} Objekten ({share}) haben den Key {key}, mit einem einzigen Eintrag.",
+        "nPlural=other": "{count} von {total} Objekten ({share}) haben den Key {key}, mit {distinct} verschiedenen Einträgen. Ein Objekt zählt für jeden seiner Einträge einmal."
+      }
+    }
+  ],
+  "other_values": [
+    {
+      "declarations": ["input n", "input count", "local nPlural = n: plural"],
+      "selectors": ["nPlural"],
+      "match": {
+        "nPlural=one": "1 anderer Wert",
+        "nPlural=other": "{count} andere Werte"
+      }
+    }
+  ],
   "without_key": "ohne {key}",
   "add_filter_title": "Nur Objekte mit {filter}",
   "value_heading": "Wert",
@@ -68,19 +118,66 @@
   "key_heading": "Key",
   "count_heading": "Objekte",
   "keys_title": "Keys auf diesen Objekten",
-  "keys_sentence": "{distinct} verschiedene Keys kommen vor.",
+  "keys_sentence": [
+    {
+      "declarations": ["input n", "input distinct", "local nPlural = n: plural"],
+      "selectors": ["nPlural"],
+      "match": {
+        "nPlural=one": "Ein Key kommt vor.",
+        "nPlural=other": "{distinct} verschiedene Keys kommen vor."
+      }
+    }
+  ],
   "keys_split": "Nach {key} aufteilen",
   "cells_label": "Anzeige in der Tabelle",
   "cells_count": "Objekte",
   "cells_row": "% der Zeile",
   "cells_column": "% der Spalte",
-  "cell_hint": "Zeilen zeigen {row}, Spalten zeigen {column}. Dunklere Felder enthalten einen größeren Anteil.",
-  "cell_sentence": "{count} Objekte haben {row} und {column}. Das sind {rowShare} der Zeile und {columnShare} der Spalte.",
+  "cell_sentence": [
+    {
+      "declarations": [
+        "input n",
+        "input count",
+        "input row",
+        "input column",
+        "input rowShare",
+        "input columnShare",
+        "local nPlural = n: plural"
+      ],
+      "selectors": ["nPlural"],
+      "match": {
+        "nPlural=one": "1 Objekt hat {row} und {column}. Das sind {rowShare} der Zeile und {columnShare} der Spalte.",
+        "nPlural=other": "{count} Objekte haben {row} und {column}. Das sind {rowShare} der Zeile und {columnShare} der Spalte."
+      }
+    }
+  ],
   "bucket_other": "andere Werte",
   "bucket_missing": "fehlt",
   "sum": "Summe",
   "footer_wiki": "Beschreibungen:",
   "footer_taginfo": "über",
-  "used_by_projects": "{count} Projekte führen diesen Key auf.",
-  "wiki_link": "Wiki"
+  "used_by_projects": [
+    {
+      "declarations": ["input n", "input count", "local nPlural = n: plural"],
+      "selectors": ["nPlural"],
+      "match": {
+        "nPlural=one": "Ein Projekt führt diesen Key auf.",
+        "nPlural=other": "{count} Projekte führen diesen Key auf."
+      }
+    }
+  ],
+  "wiki_link": "Wiki",
+  "ignored_parts": "Dieser Link enthält Teile, die hier nichts bedeuten. Sie wurden weggelassen: {parts}",
+  "unknown_dataset": "Für „{id}“ gibt es hier keine Daten",
+  "unknown_dataset_choose": "Wähle einen dieser Datensätze für dieselbe Frage:",
+  "list_ends": "Die Liste endet nach den {count} häufigsten Einträgen. Mit einer weiteren Bedingung siehst du andere.",
+  "without_key_title": "Nur Objekte ohne {key}",
+  "item_title": "Nur Objekte mit {item} in {key}",
+  "cross_by": "Zweiter Key: {key}",
+  "unknown_keys": "Kein Objekt in diesen Daten hat den Key {keys}.",
+  "has_no_key": "kein {key}",
+  "has_other_value": "einen anderen Wert für {key}",
+  "has_empty_value": "einen leeren Wert für {key}",
+  "cell_hint_row": "Zeilen zeigen {row}, Spalten zeigen {column}. Je dunkler ein Feld, desto größer sein Anteil an der Zeile.",
+  "cell_hint_column": "Zeilen zeigen {row}, Spalten zeigen {column}. Je dunkler ein Feld, desto größer sein Anteil an der Spalte."
 }

@@ -7,17 +7,22 @@ test('a link survives the round trip and stays readable', () => {
     dataset: 'berlin',
     filters: ['highway=track', '!surface', 'traffic_sign^1022-10'],
     types: ['way'],
-    by: '2026',
-    cross: 'true',
+    by: '1.0',
+    cross: 'null',
   }
   const url = routerSearch.stringify(search)
   expect(url).toContain('filters=["highway%3Dtrack"')
   expect(analysisSearch.parse(routerSearch.parse(url))).toEqual(search)
 })
 
-test('broken parts are dropped', () => {
-  expect(
-    analysisSearch.parse({ filters: ['=x', 'highway'], types: ['area'], cells: 'x', by: 'a' }),
-  ).toEqual({ filters: ['highway'], by: 'a' })
-  expect(analysisSearch.parse({ filters: 'highway' })).toEqual({})
+test('a single text is a list with one entry, and nothing is there twice', () => {
+  expect(analysisSearch.parse({ filters: 'highway' }).filters).toEqual(['highway'])
+  expect(analysisSearch.parse({ filters: ['a', 'b', 'a'] }).filters).toEqual(['a', 'b'])
+})
+
+test('only combinations with a view of their own remain', () => {
+  const parse = (search: object) => JSON.parse(JSON.stringify(analysisSearch.parse(search)))
+  expect(parse({ cross: 'surface', cells: 'row' })).toEqual({})
+  expect(parse({ by: 'a', cross: 'b', items: true })).toEqual({ by: 'a', cross: 'b' })
+  expect(parse({ by: 'a', items: true, cells: 'x' })).toEqual({ by: 'a', items: true })
 })

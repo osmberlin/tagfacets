@@ -1,6 +1,7 @@
 import { parseSearchWith, stringifySearchWith } from '@tanstack/react-router'
 
-const stringifyDefault = stringifySearchWith(JSON.stringify)
+// With the parser, text that looks like JSON (`1.0`, `null`) gets quotes and stays text.
+const stringifyDefault = stringifySearchWith(JSON.stringify, JSON.parse)
 
 /** Characters that are safe inside a query value. Decoding them keeps shared links readable. */
 const readable = {

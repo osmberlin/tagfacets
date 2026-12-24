@@ -10,7 +10,12 @@ const examples: { label: () => string; search: AnalysisSearch }[] = [
   },
   {
     label: m.example_signs,
-    search: { filters: ['highway', 'traffic_sign'], by: 'traffic_sign', items: true },
+    search: {
+      filters: ['highway', 'traffic_sign'],
+      types: ['way'],
+      by: 'traffic_sign',
+      items: true,
+    },
   },
   {
     label: m.example_missing,

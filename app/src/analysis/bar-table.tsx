@@ -26,8 +26,8 @@ export const BarTable = ({ caption, labelHeading, countHeading, total, rows }: P
     <caption className="sr-only">{caption}</caption>
     <colgroup>
       <col />
-      <col className="w-24" />
-      <col className="w-18" />
+      <col className="w-20 sm:w-24" />
+      <col className="w-15 sm:w-18" />
     </colgroup>
     <thead className="sr-only">
       <tr>

@@ -1,9 +1,10 @@
 import { Popover, PopoverButton, PopoverPanel } from '@headlessui/react'
 import { ChevronDownIcon, XMarkIcon } from '@heroicons/react/16/solid'
-import { useState } from 'react'
+import { twJoin } from 'tailwind-merge'
 import type { Selection } from '@/api/queries'
 import * as m from '@/paraglide/messages'
 import { Button, buttonClasses } from '@/shared/button'
+import { popoverClasses } from '@/shared/classes'
 import { KeyDocs } from '@/wiki/key-docs'
 import { Breakdown } from './breakdown'
 import { CrossTable } from './cross-table'
@@ -11,6 +12,7 @@ import { ItemBreakdown } from './item-breakdown'
 import { KeyList } from './key-list'
 import { Panel } from './panel'
 import { useAnalysis } from './use-analysis'
+import { useLimit } from './use-limit'
 
 const STEP = 20
 
@@ -23,6 +25,7 @@ export const SplitPanel = () => {
     <>
       <KeyButton
         label={by === undefined ? m.split_choose() : by}
+        title={by === undefined ? m.split_choose() : m.split_by({ key: by })}
         selection={selection}
         onSelect={(key) => update({ by: key, items: undefined })}
       />
@@ -30,6 +33,7 @@ export const SplitPanel = () => {
         <span className="flex items-center">
           <KeyButton
             label={cross === undefined ? m.cross_choose() : `× ${cross}`}
+            title={cross === undefined ? m.cross_choose() : m.cross_by({ key: cross })}
             selection={selection}
             onSelect={(key) => update({ cross: key })}
           />
@@ -70,28 +74,29 @@ export const SplitPanel = () => {
 
 const SplitContent = () => {
   const { selection, search } = useAnalysis()
-  const [limit, setLimit] = useState(STEP)
+  const { limit, more } = useLimit(STEP)
   const { by, cross, items } = search
-  const more = () => setLimit(limit * 2)
 
   if (by === undefined) return <p className="text-sm text-zinc-600">{m.split_empty()}</p>
   if (cross !== undefined) return <CrossTable selection={selection} rowKey={by} columnKey={cross} />
-  if (items) return <ItemBreakdown selection={selection} by={by} limit={limit} onMore={more} />
-  return <Breakdown selection={selection} by={by} limit={limit} onMore={more} />
+  if (items) return <ItemBreakdown selection={selection} by={by} limit={limit} more={more} />
+  return <Breakdown selection={selection} by={by} limit={limit} more={more} />
 }
 
-type KeyButtonProps = { label: string; selection: Selection; onSelect: (key: string) => void }
+type KeyButtonProps = {
+  label: string
+  title: string
+  selection: Selection
+  onSelect: (key: string) => void
+}
 
-const KeyButton = ({ label, selection, onSelect }: KeyButtonProps) => (
+const KeyButton = ({ label, title, selection, onSelect }: KeyButtonProps) => (
   <Popover>
-    <PopoverButton className={buttonClasses('outline')}>
+    <PopoverButton title={title} className={buttonClasses('outline')}>
       <span className="max-w-48 truncate">{label}</span>
       <ChevronDownIcon className="size-4" />
     </PopoverButton>
-    <PopoverPanel
-      anchor="bottom end"
-      className="z-20 w-80 max-w-[calc(100vw-2rem)] rounded-xl bg-white p-4 shadow-lg ring-1 ring-zinc-200 [--anchor-gap:--spacing(2)] [--anchor-padding:--spacing(4)]"
-    >
+    <PopoverPanel anchor="bottom end" className={twJoin(popoverClasses, 'w-80')}>
       {({ close }) => (
         <KeyList
           selection={selection}

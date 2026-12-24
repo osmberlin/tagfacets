@@ -19,7 +19,12 @@ export type Dataset = z.infer<typeof dataset>
 
 export const datasetsAnswer = z.object({ datasets: z.array(dataset).min(1) })
 
-export const countAnswer = z.object({ total: z.number(), by_type: perType })
+export const countAnswer = z.object({
+  total: z.number(),
+  by_type: perType,
+  /** Keys in the question that no object has. */
+  unknown_keys: z.array(z.string()).default([]),
+})
 
 const valueCount = z.object({ value: z.string(), count: z.number() })
 

@@ -29,7 +29,9 @@ export const Total = () => {
           {data ? formatCount(data.total) : '…'}
         </strong>{' '}
         <span className="text-lg text-zinc-700">
-          {filters.length === 0 ? m.total_all() : m.total_matching({ count: filters.length })}
+          {filters.length === 0
+            ? m.total_all()
+            : m.total_matching({ n: data?.total ?? 0, count: filters.length })}
         </span>
       </p>
       <p className="text-sm text-zinc-600">
@@ -38,6 +40,11 @@ export const Total = () => {
             .map((type) => `${formatCount(data.by_type[type])} ${typeLabel(type)}`)
             .join(' · ')}
       </p>
+      {data && data.unknown_keys.length > 0 && (
+        <p className="text-sm text-amber-800">
+          {m.unknown_keys({ keys: data.unknown_keys.join(', ') })}
+        </p>
+      )}
       {filters.length > 0 && (
         <a
           href={overpassUrl(filters, types)}

@@ -17,3 +17,6 @@ export const formatDay = (secondsSince1970: number) =>
   new Intl.DateTimeFormat(getLocale(), { dateStyle: 'medium', timeZone: 'UTC' }).format(
     secondsSince1970 * 1000,
   )
+
+/** A number for a message: `n` chooses between singular and plural, `count` is the text to show. */
+export const counted = (n: number) => ({ n, count: formatCount(n) })

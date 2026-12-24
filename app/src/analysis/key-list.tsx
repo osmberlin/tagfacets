@@ -1,7 +1,9 @@
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
+import { twJoin } from 'tailwind-merge'
 import { keysQuery, type Selection } from '@/api/queries'
 import * as m from '@/paraglide/messages'
+import { inputClasses } from '@/shared/classes'
 import { formatCount } from '@/shared/format'
 
 type Props = { selection: Selection; onSelect: (key: string) => void }
@@ -9,14 +11,19 @@ type Props = { selection: Selection; onSelect: (key: string) => void }
 /** Search field over the keys of the selected objects, most frequent first. */
 export const KeyList = ({ selection, onSelect }: Props) => {
   const [text, setText] = useState('')
-  const { data, error } = useQuery(keysQuery(selection, { limit: 50, text }))
+  const queryClient = useQueryClient()
+  const query = keysQuery(selection, { limit: 50, text })
+  const { data, error, isPlaceholderData } = useQuery(query)
   const keys = data?.keys ?? []
 
   return (
     <form
       onSubmit={(event) => {
         event.preventDefault()
-        if (keys[0]) onSelect(keys[0].key)
+        // The list may still show the answer to an earlier text.
+        void queryClient.fetchQuery(query).then((found) => {
+          if (found.keys[0]) onSelect(found.keys[0].key)
+        })
       }}
     >
       <input
@@ -24,12 +31,12 @@ export const KeyList = ({ selection, onSelect }: Props) => {
         autoFocus
         aria-label={m.key_search()}
         placeholder={m.key_search()}
-        className="form-input block w-full rounded-md border-zinc-300 text-sm focus:border-blue-700 focus:ring-blue-700"
+        className={twJoin('form-input', inputClasses)}
         value={text}
         onChange={(event) => setText(event.target.value)}
       />
       {error && <p className="mt-2 text-sm text-red-700">{error.message}</p>}
-      <ul className="mt-2 max-h-72 overflow-y-auto">
+      <ul className={twJoin('mt-2 max-h-72 overflow-y-auto', isPlaceholderData && 'opacity-50')}>
         {keys.map(({ key, count }) => (
           <li key={key}>
             <button
