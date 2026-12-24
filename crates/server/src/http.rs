@@ -50,8 +50,7 @@ fn router(datasets: Arc<Datasets>, app: Option<&Path>, hosts: Vec<String>) -> Ro
         .route("/items", question(Datasets::items))
         .route("/matrix", question(Datasets::matrix))
         .route("/keys", question(Datasets::keys))
-        .route("/search/keys", question(Datasets::search_keys))
-        .route("/search/values", question(Datasets::search_values))
+        .route("/search", question(Datasets::search))
         .fallback(async || problem(StatusCode::NOT_FOUND, "there is no such endpoint, see docs/api.md"))
         .with_state(datasets.clone())
         // The data is public and read-only, so any website may use it.
@@ -158,9 +157,9 @@ mod tests {
         let (_, keys) = api("/keys?dataset=paths&filter=highway%3Dtrack&limit=2").await;
         assert_eq!(keys["keys"][1], json!({ "key": "surface", "count": 2, "count_all": 3 }));
 
-        let (_, keys) = api("/search/keys?dataset=paths&text=SIGN").await;
+        let (_, keys) = api("/keys?dataset=paths&text=SIGN").await;
         assert_eq!(keys["keys"][0]["key"], "traffic_sign");
-        let (_, tags) = api("/search/values?dataset=paths&text=grav").await;
+        let (_, tags) = api("/search?dataset=paths&text=grav").await;
         assert_eq!(tags["tags"], json!([{ "key": "surface", "value": "gravel", "count": 2 }]));
     }
 
@@ -199,7 +198,7 @@ mod tests {
         let tools = mcp("tools/list", json!({})).await;
         let names: Vec<_> =
             tools["tools"].as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap()).collect();
-        assert_eq!(names.len(), 8, "{names:?}");
+        assert_eq!(names.len(), 7, "{names:?}");
 
         let arguments = json!({ "dataset": "paths", "filter": ["highway=track"], "key": "surface" });
         let split = mcp("tools/call", json!({ "name": "split_by_key", "arguments": arguments })).await;

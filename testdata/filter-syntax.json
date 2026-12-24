@@ -1,0 +1,22 @@
+{
+  "description": "Text forms of filters. crates/core and app both test against this file.",
+  "valid": [
+    { "text": "surface", "key": "surface", "kind": "exists", "values": [] },
+    { "text": "surface=*", "key": "surface", "kind": "exists", "values": [], "canonical": "surface" },
+    { "text": "!surface", "key": "surface", "kind": "missing", "values": [] },
+    { "text": "surface=gravel|dirt", "key": "surface", "kind": "in", "values": ["gravel", "dirt"] },
+    { "text": "surface!=gravel|dirt", "key": "surface", "kind": "not-in", "values": ["gravel", "dirt"] },
+    { "text": "oneway:bicycle=no", "key": "oneway:bicycle", "kind": "in", "values": ["no"] },
+    { "text": "note=", "key": "note", "kind": "in", "values": [""] },
+    { "text": "note=\\*", "key": "note", "kind": "in", "values": ["*"] },
+    { "text": "note=*|a", "key": "note", "kind": "in", "values": ["*", "a"] },
+    { "text": "ref=A\\|B|C", "key": "ref", "kind": "in", "values": ["A|B", "C"] },
+    { "text": "ref=a\\\\b", "key": "ref", "kind": "in", "values": ["a\\b"] },
+    { "text": "url=http://x?a=b!", "key": "url", "kind": "in", "values": ["http://x?a=b!"] },
+    { "text": "name~A=b|c", "key": "name", "kind": "contains", "values": ["A=b|c"] },
+    { "text": "traffic_sign^1022-10", "key": "traffic_sign", "kind": "item", "values": ["1022-10"] },
+    { "text": "a\\=b=c", "key": "a=b", "kind": "in", "values": ["c"] },
+    { "text": "!\\!x", "key": "!x", "kind": "missing", "values": [] }
+  ],
+  "invalid": ["", "!", "=x", "!a=b", "a!b", "name~", "name^ "]
+}

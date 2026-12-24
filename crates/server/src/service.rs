@@ -9,7 +9,7 @@ use anyhow::{Context, Result, ensure};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use tagfacets_core::index::{Meta, PerType};
-use tagfacets_core::query::{self, Breakdown, ItemBreakdown, KeyCount, Keys, Matrix, Selection, TagCount};
+use tagfacets_core::query::{self, Breakdown, ItemBreakdown, Keys, Matrix, Page, Selection, TagCount};
 use tagfacets_core::{Filter, Index, ObjectType};
 
 const MAX_LIST: usize = 1000;
@@ -62,6 +62,25 @@ pub struct CountRequest {
     pub types: Vec<ObjectType>,
 }
 
+/// Which objects to split by the items in the values of a key.
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ItemsRequest {
+    /// Dataset id.
+    pub dataset: String,
+    /// Conditions that must all hold. None selects every tagged object.
+    #[serde(default)]
+    pub filter: Vec<Filter>,
+    /// Object types to include. None includes all.
+    #[serde(default, rename = "type")]
+    pub types: Vec<ObjectType>,
+    /// Key to split by.
+    pub key: String,
+    /// Longest list to return, at most 1000.
+    #[serde(default = "default_list")]
+    pub limit: usize,
+}
+
 /// Which objects to split, and by which key.
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -76,6 +95,9 @@ pub struct BreakdownRequest {
     pub types: Vec<ObjectType>,
     /// Key to split by.
     pub key: String,
+    /// Only list values that contain this text, ignoring case.
+    #[serde(default)]
+    pub text: String,
     /// Longest list to return, at most 1000.
     #[serde(default = "default_list")]
     pub limit: usize,
@@ -117,18 +139,7 @@ pub struct KeysRequest {
     /// Object types to include. None includes all.
     #[serde(default, rename = "type")]
     pub types: Vec<ObjectType>,
-    /// Longest list to return, at most 1000.
-    #[serde(default = "default_list")]
-    pub limit: usize,
-}
-
-/// Which keys to find.
-#[derive(Debug, Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct SearchKeysRequest {
-    /// Dataset id.
-    pub dataset: String,
-    /// Text inside the key, ignoring case. Empty lists the most frequent keys.
+    /// Only list keys that contain this text, ignoring case.
     #[serde(default)]
     pub text: String,
     /// Longest list to return, at most 1000.
@@ -136,18 +147,14 @@ pub struct SearchKeysRequest {
     pub limit: usize,
 }
 
-/// Which values to find.
+/// Which tags to find.
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
-pub struct SearchValuesRequest {
+pub struct SearchRequest {
     /// Dataset id.
     pub dataset: String,
-    /// Text inside the value, ignoring case. Empty lists the most frequent values.
-    #[serde(default)]
+    /// Text inside the value, ignoring case.
     pub text: String,
-    /// Only look at this key. Without it, all keys.
-    #[serde(default)]
-    pub key: Option<String>,
     /// Longest list to return, at most 1000.
     #[serde(default = "default_list")]
     pub limit: usize,
@@ -168,12 +175,6 @@ pub struct Count {
     pub total: u64,
     /// Selected objects by type.
     pub by_type: PerType,
-}
-
-/// Keys that match a search.
-#[derive(Debug, Serialize, JsonSchema)]
-pub struct KeyList {
-    pub keys: Vec<KeyCount>,
 }
 
 /// Tags that match a search.
@@ -222,11 +223,11 @@ impl Datasets {
 
     /// Split the selected objects by the values of a key.
     pub fn breakdown(&self, r: &BreakdownRequest) -> Result<Breakdown, Error> {
-        Ok(self.select(&r.dataset, &r.types, &r.filter)?.breakdown(&r.key, r.limit.min(MAX_LIST)))
+        Ok(self.select(&r.dataset, &r.types, &r.filter)?.breakdown(&r.key, page(&r.text, r.limit)))
     }
 
     /// Split the selected objects by the items inside the values of a key.
-    pub fn items(&self, r: &BreakdownRequest) -> Result<ItemBreakdown, Error> {
+    pub fn items(&self, r: &ItemsRequest) -> Result<ItemBreakdown, Error> {
         Ok(self.select(&r.dataset, &r.types, &r.filter)?.item_breakdown(&r.key, r.limit.min(MAX_LIST)))
     }
 
@@ -238,18 +239,15 @@ impl Datasets {
 
     /// List the keys on the selected objects.
     pub fn keys(&self, r: &KeysRequest) -> Result<Keys, Error> {
-        Ok(self.select(&r.dataset, &r.types, &r.filter)?.keys(r.limit.min(MAX_LIST)))
+        Ok(self.select(&r.dataset, &r.types, &r.filter)?.keys(page(&r.text, r.limit)))
     }
 
-    /// Find keys by text.
-    pub fn search_keys(&self, r: &SearchKeysRequest) -> Result<KeyList, Error> {
-        let index = self.index(&r.dataset)?;
-        Ok(KeyList { keys: query::search_keys(index, &r.text, r.limit.min(MAX_LIST)) })
+    /// Find tags of any key by their value.
+    pub fn search(&self, r: &SearchRequest) -> Result<TagList, Error> {
+        Ok(TagList { tags: query::search_tags(self.index(&r.dataset)?, page(&r.text, r.limit)) })
     }
+}
 
-    /// Find values by text.
-    pub fn search_values(&self, r: &SearchValuesRequest) -> Result<TagList, Error> {
-        let index = self.index(&r.dataset)?;
-        Ok(TagList { tags: query::search_values(index, r.key.as_deref(), &r.text, r.limit.min(MAX_LIST)) })
-    }
+fn page(text: &str, limit: usize) -> Page<'_> {
+    Page { text, limit: limit.min(MAX_LIST) }
 }

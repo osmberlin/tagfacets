@@ -6,7 +6,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use support::{Object, Rng, random_objects, write_pbf};
 use tagfacets_core::index::{Index, PerType};
-use tagfacets_core::query::{self, Bucket};
+use tagfacets_core::query::{self, Bucket, Page};
 use tagfacets_core::{Filter, Matcher, ObjectType, build, items};
 use tempfile::TempDir;
 
@@ -55,6 +55,10 @@ fn overall<'a>(labels: impl Iterator<Item = &'a str>) -> BTreeMap<&'a str, u64> 
     })
 }
 
+fn all(limit: usize) -> Page<'static> {
+    Page { text: "", limit }
+}
+
 const FILTERS: [&str; 16] = [
     "key0",
     "!key0",
@@ -97,13 +101,22 @@ fn queries_match_plain_counting() {
         let key = format!("key{}", rng.below(9));
         let with_key = || expected.iter().filter_map(|o| o.tags.get(&key)).map(String::as_str);
         let ranked = ranking(with_key(), &value_totals(&key));
-        let breakdown = selection.breakdown(&key, limit);
+        let breakdown = selection.breakdown(&key, all(limit));
         let values: Vec<_> = breakdown.values.iter().map(|v| (v.value.clone(), v.count)).collect();
         assert_eq!(values, ranked[..limit.min(ranked.len())], "{context} by {key}");
         assert_eq!(breakdown.missing, (expected.len() - with_key().count()) as u64, "{context} by {key}");
         assert_eq!(breakdown.distinct, ranked.len() as u64, "{context} by {key}");
         let listed: u64 = breakdown.values.iter().map(|v| v.count).sum();
         assert_eq!(listed + breakdown.other + breakdown.missing, breakdown.total, "{context} by {key}");
+
+        let text = *rng.pick(&["1", "V2", "straße 4", "x"]);
+        let found = selection.breakdown(&key, Page { text, limit: 1000 });
+        let contains = |(value, _): &&(String, u64)| value.to_lowercase().contains(&text.to_lowercase());
+        let mut searched: Vec<_> = ranked.iter().filter(contains).cloned().collect();
+        searched.sort_by_key(|(value, _)| value != text);
+        let values: Vec<_> = found.values.into_iter().map(|v| (v.value, v.count)).collect();
+        assert_eq!(values, searched, "{context} by {key} with {text}");
+        assert_eq!(found.missing, breakdown.missing, "{context} by {key} with {text}");
 
         let by_item = selection.item_breakdown("key1", 100);
         for item in &by_item.items {
@@ -117,7 +130,7 @@ fn queries_match_plain_counting() {
             );
         }
 
-        let keys = selection.keys(100);
+        let keys = selection.keys(all(100));
         let mut found: Vec<_> = keys.keys.iter().map(|k| (k.key.clone(), k.count)).collect();
         let mut all = ranking(expected.iter().flat_map(|o| o.tags.keys()).map(String::as_str), &key_totals);
         found.sort();
@@ -159,7 +172,7 @@ fn check_matrix(
     for (i, column) in matrix.columns.iter().enumerate() {
         assert_eq!(column.count, cells.iter().map(|row| row[i]).sum::<u64>(), "{context} {keys:?}");
     }
-    let top = selection.breakdown(keys[0], limit).values;
+    let top = selection.breakdown(keys[0], all(limit)).values;
     let listed: Vec<_> = matrix.rows.iter().take(top.len()).map(|r| r.count).collect();
     assert_eq!(listed, top.iter().map(|v| v.count).collect::<Vec<_>>(), "{context} {keys:?}");
 }
@@ -196,24 +209,29 @@ fn search_puts_exact_matches_first() {
         way(&[("surface", "asphalt"), ("surface:note", "Asphalt")]),
         way(&[("surface", "asphalt"), ("cycleway:surface", "asphalt:fine")]),
         way(&[("surface", "asphalt:fine"), ("cycleway:surface", "x")]),
+        way(&[("surface", "asphalt:fine"), ("cycleway:surface", "x")]),
         way(&[("surface", "fine"), ("cycleway:surface", "x")]),
         way(&[("cycleway:surface", "x"), ("name", "Asphaltweg")]),
         way(&[("cycleway:surface", "x")]),
     ];
     let (_dir, index) = index_of(&objects, 10);
-    let keys = |text| query::search_keys(&index, text, 9).into_iter().map(|k| k.key).collect::<Vec<_>>();
+    let selection = query::select(&index, &[], &[]);
+    let keys = |text| {
+        let found = selection.keys(Page { text, limit: 9 });
+        found.keys.into_iter().map(|k| k.key).collect::<Vec<_>>()
+    };
     assert_eq!(keys("surface"), ["surface", "cycleway:surface", "surface:note"]);
     assert_eq!(keys("SURF"), ["cycleway:surface", "surface", "surface:note"]);
-    let values = |key, text| {
-        let found = query::search_values(&index, key, text, 9);
+    let tags = |text, limit| {
+        let found = query::search_tags(&index, Page { text, limit });
         found.into_iter().map(|t| format!("{}={}", t.key, t.value)).collect::<Vec<_>>()
     };
-    assert_eq!(values(Some("surface"), "fine"), ["surface=fine", "surface=asphalt:fine"]);
-    assert_eq!(values(Some("nope"), "fine"), Vec::<String>::new());
-    let all: BTreeSet<_> = values(None, "asphalt").into_iter().collect();
-    assert_eq!(all.len(), 5);
-    assert_eq!(values(None, "asphalt")[0], "surface=asphalt");
-    assert_eq!(query::search_values(&index, None, "asphalt", 2).len(), 2);
+    assert_eq!(tags("fine", 9)[0], "surface=fine");
+    assert_eq!(tags("fine", 9).len(), 3);
+    assert_eq!(tags("asphalt", 9)[0], "surface=asphalt");
+    assert_eq!(tags("asphalt", 9).into_iter().collect::<BTreeSet<_>>().len(), 5);
+    // `surface=fine` is rarer than `surface=asphalt:fine`, but it is the exact match.
+    assert_eq!(tags("fine", 1), ["surface=fine"]);
 }
 
 #[test]

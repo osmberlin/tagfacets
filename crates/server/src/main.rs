@@ -12,7 +12,8 @@ use std::time::Instant;
 use anyhow::Result;
 use clap::{Args, Parser, Subcommand};
 use service::Datasets;
-use tagfacets_core::{Filter, Index, ObjectType, build, query};
+use tagfacets_core::query::{self, Page};
+use tagfacets_core::{Filter, Index, ObjectType, build};
 
 #[derive(Parser)]
 #[command(version, about)]
@@ -76,6 +77,9 @@ struct Query {
     /// List the keys that occur on the objects.
     #[arg(long, conflicts_with = "by")]
     keys: bool,
+    /// Only list keys or values that contain this text.
+    #[arg(long, default_value = "")]
+    text: String,
     /// Entries per list.
     #[arg(long, default_value_t = 20)]
     limit: usize,
@@ -108,11 +112,12 @@ fn run_query(q: &Query) -> Result<()> {
     let index = Index::open(&q.index)?;
     let started = Instant::now();
     let selection = query::select(&index, &q.types, &q.filters);
+    let page = Page { text: &q.text, limit: q.limit };
     let answer = match q.by.as_slice() {
-        [] if q.keys => serde_json::to_value(selection.keys(q.limit))?,
+        [] if q.keys => serde_json::to_value(selection.keys(page))?,
         [] => serde_json::json!({ "total": selection.total(), "by_type": selection.by_type() }),
         [key] if q.items => serde_json::to_value(selection.item_breakdown(key, q.limit))?,
-        [key] => serde_json::to_value(selection.breakdown(key, q.limit))?,
+        [key] => serde_json::to_value(selection.breakdown(key, page))?,
         [rows, columns, ..] => serde_json::to_value(selection.matrix(rows, columns, q.limit, q.limit))?,
     };
     eprintln!("{:.2} ms", started.elapsed().as_secs_f64() * 1000.0);

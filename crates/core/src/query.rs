@@ -25,6 +25,25 @@ pub struct Selection<'a> {
     total: u64,
 }
 
+/// Which entries of a list to return: those that contain `text`, ignoring case. An entry that equals
+/// `text` comes first, the others follow by descending count.
+#[derive(Clone, Copy, Debug)]
+pub struct Page<'a> {
+    /// Text to look for. Empty matches everything.
+    pub text: &'a str,
+    /// Longest list to return.
+    pub limit: usize,
+}
+
+impl Page<'_> {
+    /// Sort entries, given with their count, and cut the list. Equal counts keep their order.
+    fn cut<'n, T: Copy>(self, entries: &mut Vec<(T, u64)>, name: impl Fn(T) -> &'n str) {
+        let exact = |entry: T| !self.text.is_empty() && name(entry) == self.text;
+        entries.sort_by_key(|&(entry, n)| (!exact(entry), Reverse(n)));
+        entries.truncate(self.limit);
+    }
+}
+
 /// Number of objects with one value of a key.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
@@ -43,7 +62,7 @@ pub struct Breakdown {
     pub total: u64,
     /// Selected objects without the key.
     pub missing: u64,
-    /// Different values among the selected objects.
+    /// Different values among the selected objects, or those of them that contain the search text.
     pub distinct: u64,
     /// The most frequent values.
     pub values: Vec<ValueCount>,
@@ -125,7 +144,7 @@ pub struct KeyCount {
 pub struct Keys {
     /// Selected objects.
     pub total: u64,
-    /// Different keys among the selected objects.
+    /// Different keys among the selected objects, or those of them that contain the search text.
     pub distinct: u64,
     /// The most frequent keys.
     pub keys: Vec<KeyCount>,
@@ -188,7 +207,7 @@ fn apply(index: &Index, selected: Vec<Run>, matcher: &Matcher, key: Option<KeyId
         }
         Matcher::Contains(text) => {
             let needle = items::lower(text);
-            with_any(index, &selected, &matching(index, key, |value| items::lower(value).contains(&*needle)))
+            with_any(index, &selected, &matching(index, key, |value| contains(value, &needle)))
         }
         Matcher::HasItem(item) => {
             let finder = ItemFinder::new(item);
@@ -228,9 +247,9 @@ impl Selection<'_> {
         })
     }
 
-    /// Split by the values of `key`, listing at most `limit` values.
+    /// Split by the values of `key`.
     #[must_use]
-    pub fn breakdown(&self, key: &str, limit: usize) -> Breakdown {
+    pub fn breakdown(&self, key: &str, page: Page) -> Breakdown {
         let Some(key) = self.index.find_key(key) else {
             return Breakdown {
                 total: self.total,
@@ -241,9 +260,9 @@ impl Selection<'_> {
             };
         };
         let with_key = self.with_key(key);
-        let mut counts = self.value_counts(key);
+        let mut counts = self.value_counts(key, page.text);
         let distinct = counts.len() as u64;
-        keep_top(&mut counts, limit);
+        page.cut(&mut counts, |value| self.index.value_name(value));
         let listed: u64 = counts.iter().map(|(_, n)| n).sum();
         Breakdown {
             total: self.total,
@@ -262,7 +281,7 @@ impl Selection<'_> {
     pub fn item_breakdown(&self, key: &str, limit: usize) -> ItemBreakdown {
         let key = self.index.find_key(key);
         let mut by_item: FxHashMap<&str, u64> = FxHashMap::default();
-        for (value, count) in key.map(|key| self.value_counts(key)).unwrap_or_default() {
+        for (value, count) in key.map(|key| self.value_counts(key, "")).unwrap_or_default() {
             // Every object has one value per key, so adding up over values counts no object twice.
             for item in items::split(self.index.value_name(value)) {
                 *by_item.entry(item).or_default() += count;
@@ -318,23 +337,27 @@ impl Selection<'_> {
         }
     }
 
-    /// The keys on the selected objects, at most `limit`.
+    /// The keys on the selected objects.
     #[must_use]
-    pub fn keys(&self, limit: usize) -> Keys {
+    pub fn keys(&self, page: Page) -> Keys {
+        let needle = items::lower(page.text);
         let mut counts: Vec<(KeyId, u64)> = self
             .index
             .keys()
             .par_iter()
             .with_min_len(MIN_PARALLEL)
+            .filter(|&&key| contains(self.index.key_name(key), &needle))
             .map(|&key| (key, self.with_key(key)))
             .filter(|&(_, n)| n > 0)
             .collect();
         let distinct = counts.len() as u64;
-        counts.sort_by_key(|&(_, n)| Reverse(n));
-        counts.truncate(limit);
-        let keys =
-            counts.into_iter().map(|(key, count)| KeyCount { count, ..key_count(self.index, key) }).collect();
-        Keys { total: self.total, distinct, keys }
+        page.cut(&mut counts, |key| self.index.key_name(key));
+        let keys = counts.into_iter().map(|(key, count)| KeyCount {
+            key: self.index.key_name(key).to_owned(),
+            count,
+            count_all: self.index.key_count(key),
+        });
+        Keys { total: self.total, distinct, keys: keys.collect() }
     }
 
     fn with_key(&self, key: KeyId) -> u64 {
@@ -345,12 +368,14 @@ impl Selection<'_> {
         runs::count_overlap(&self.runs, self.index.value_runs(value))
     }
 
-    /// All values of `key` that occur in the selection, in index order.
-    fn value_counts(&self, key: KeyId) -> Vec<(ValueId, u64)> {
+    /// The values of `key` that contain `text` and occur in the selection, in index order.
+    fn value_counts(&self, key: KeyId, text: &str) -> Vec<(ValueId, u64)> {
+        let needle = items::lower(text);
         let values: Vec<ValueId> = self.index.values(key).into_iter().collect();
         values
             .into_par_iter()
             .with_min_len(MIN_PARALLEL)
+            .filter(|&value| contains(self.index.value_name(value), &needle))
             .map(|value| (value, self.with_value(value)))
             .filter(|&(_, n)| n > 0)
             .collect()
@@ -401,47 +426,31 @@ fn keep_top<T>(counts: &mut Vec<(T, u64)>, limit: usize) {
     counts.truncate(limit);
 }
 
-fn key_count(index: &Index, key: KeyId) -> KeyCount {
-    let count = index.key_count(key);
-    KeyCount { key: index.key_name(key).to_owned(), count, count_all: count }
+/// Whether `text` contains the lowercase `needle`, ignoring case.
+fn contains(text: &str, needle: &str) -> bool {
+    needle.is_empty() || items::lower(text).contains(needle)
 }
 
-/// Keys whose name contains `text`, ignoring case. An exact match comes first, then by frequency.
+/// Tags of any key whose value contains the text of `page`. Counts are for the whole dataset.
 #[must_use]
-pub fn search_keys(index: &Index, text: &str, limit: usize) -> Vec<KeyCount> {
-    let needle = items::lower(text);
-    let exact = index.find_key(text);
-    let others = index.keys().iter().copied().filter(|&key| Some(key) != exact);
-    let others = others.filter(|&key| items::lower(index.key_name(key)).contains(&*needle));
-    exact.into_iter().chain(others).take(limit).map(|key| key_count(index, key)).collect()
-}
-
-/// Tags whose value contains `text`, ignoring case: of one key, or of all keys. Exact matches come
-/// first, then by frequency.
-#[must_use]
-pub fn search_values(index: &Index, key: Option<&str>, text: &str, limit: usize) -> Vec<TagCount> {
-    let needle = items::lower(text);
-    let keys = match key {
-        Some(name) => index.find_key(name).into_iter().collect(),
-        None => index.keys().to_vec(),
-    };
-    let mut found: Vec<(KeyId, ValueId)> = keys
-        .into_par_iter()
-        .flat_map_iter(|key| {
-            let mut hits = matching(index, key, |value| items::lower(value).contains(&*needle));
-            // Values are in order of frequency, so later ones cannot make it into the result.
-            let exact = index.find_value(key, text);
-            hits.retain(|&hit| Some(hit) != exact);
-            hits.truncate(limit);
-            exact.into_iter().chain(hits).map(move |value| (key, value)).collect::<Vec<_>>()
+pub fn search_tags(index: &Index, page: Page) -> Vec<TagCount> {
+    let needle = items::lower(page.text);
+    let mut found: Vec<((KeyId, ValueId), u64)> = index
+        .keys()
+        .par_iter()
+        .flat_map_iter(|&key| {
+            // Values come in order of frequency, so after `limit` hits only an exact match counts.
+            let hits = index.values(key).into_iter().filter(|&v| contains(index.value_name(v), &needle));
+            let exact = index.find_value(key, page.text);
+            hits.take(page.limit).filter(move |&v| Some(v) != exact).chain(exact).map(move |v| (key, v))
         })
+        .map(|(key, value)| ((key, value), index.value_count(value)))
         .collect();
-    found.sort_by_key(|&(_, value)| (index.value_name(value) != text, Reverse(index.value_count(value))));
-    found.truncate(limit);
-    let tag = |(key, value)| TagCount {
+    page.cut(&mut found, |(_, value)| index.value_name(value));
+    let tag = |((key, value), count)| TagCount {
         key: index.key_name(key).to_owned(),
         value: index.value_name(value).to_owned(),
-        count: index.value_count(value),
+        count,
     };
     found.into_iter().map(tag).collect()
 }

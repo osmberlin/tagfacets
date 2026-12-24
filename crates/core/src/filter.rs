@@ -190,24 +190,40 @@ mod tests {
         text.parse().unwrap()
     }
 
-    #[test]
-    fn parses_every_form() {
-        let values = |v: &[&str]| v.iter().map(|s| (*s).to_owned()).collect::<Vec<_>>();
-        assert_eq!(parse("surface").matcher, Matcher::Exists);
-        assert_eq!(parse("surface=*").matcher, Matcher::Exists);
-        assert_eq!(parse("!surface").matcher, Matcher::Missing);
-        assert_eq!(parse("surface=a|b").matcher, Matcher::In(values(&["a", "b"])));
-        assert_eq!(parse("surface!=a").matcher, Matcher::NotIn(values(&["a"])));
-        assert_eq!(parse("name~A=b").matcher, Matcher::Contains("A=b".into()));
-        assert_eq!(parse("traffic_sign^1022-10").matcher, Matcher::HasItem("1022-10".into()));
-        assert_eq!(parse("oneway:bicycle=no").key, "oneway:bicycle");
-        assert_eq!(parse(r"ref=A\|B|C").matcher, Matcher::In(values(&["A|B", "C"])));
-        assert_eq!(parse("url=http://x?a=b!").matcher, Matcher::In(values(&["http://x?a=b!"])));
+    #[derive(Deserialize)]
+    struct Syntax {
+        valid: Vec<Valid>,
+        invalid: Vec<String>,
     }
 
+    #[derive(Deserialize)]
+    struct Valid {
+        text: String,
+        key: String,
+        kind: String,
+        values: Vec<String>,
+        canonical: Option<String>,
+    }
+
+    /// The web app has its own parser. This file keeps the two in step.
     #[test]
-    fn rejects_invalid_text() {
-        for text in ["", "!", "=x", "!a=b", "a!b", "name~", "name^ "] {
+    fn follows_the_shared_syntax_examples() {
+        let syntax: Syntax =
+            serde_json::from_str(include_str!("../../../testdata/filter-syntax.json")).unwrap();
+        for case in syntax.valid {
+            let filter = parse(&case.text);
+            let (kind, values) = match filter.matcher.clone() {
+                Matcher::Exists => ("exists", Vec::new()),
+                Matcher::Missing => ("missing", Vec::new()),
+                Matcher::In(values) => ("in", values),
+                Matcher::NotIn(values) => ("not-in", values),
+                Matcher::Contains(text) => ("contains", vec![text]),
+                Matcher::HasItem(item) => ("item", vec![item]),
+            };
+            assert_eq!((&filter.key, kind, &values), (&case.key, &*case.kind, &case.values), "{}", case.text);
+            assert_eq!(filter.to_string(), case.canonical.unwrap_or(case.text));
+        }
+        for text in syntax.invalid {
             assert!(text.parse::<Filter>().is_err(), "{text}");
         }
     }

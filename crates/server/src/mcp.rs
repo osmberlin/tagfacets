@@ -10,8 +10,8 @@ use rmcp::{ServerHandler, ServiceExt, tool, tool_handler, tool_router};
 use tagfacets_core::query::{Breakdown, ItemBreakdown, Keys, Matrix};
 
 use crate::service::{
-    BreakdownRequest, Count, CountRequest, DatasetList, Datasets, Error, KeyList, KeysRequest, MatrixRequest,
-    SearchKeysRequest, SearchValuesRequest, TagList,
+    BreakdownRequest, Count, CountRequest, DatasetList, Datasets, Error, ItemsRequest, KeysRequest,
+    MatrixRequest, SearchRequest, TagList,
 };
 
 /// Answers MCP requests from the open datasets.
@@ -59,10 +59,7 @@ impl Tools {
     /// Like `split_by_key`, but for keys that join several items in one value, such as
     /// `traffic_sign=DE:240,1022-10`. Counts each item on its own.
     #[tool(annotations(read_only_hint = true, open_world_hint = false))]
-    async fn split_by_item(
-        &self,
-        Parameters(request): Parameters<BreakdownRequest>,
-    ) -> Answer<ItemBreakdown> {
+    async fn split_by_item(&self, Parameters(request): Parameters<ItemsRequest>) -> Answer<ItemBreakdown> {
         self.ask(request, Datasets::items).await
     }
 
@@ -73,22 +70,18 @@ impl Tools {
         self.ask(request, Datasets::matrix).await
     }
 
-    /// List which keys occur on the matching objects, and how often.
+    /// List which keys occur on the matching objects, and how often. Without `filter` it searches all
+    /// keys, for example with `text` set to `cycleway`.
     #[tool(annotations(read_only_hint = true, open_world_hint = false))]
     async fn keys_on_objects(&self, Parameters(request): Parameters<KeysRequest>) -> Answer<Keys> {
         self.ask(request, Datasets::keys).await
     }
 
-    /// Find keys by a part of their name.
+    /// Find tags by a part of their value when the key is not known. To search the values of one key,
+    /// use `split_by_key` with `text`.
     #[tool(annotations(read_only_hint = true, open_world_hint = false))]
-    async fn search_keys(&self, Parameters(request): Parameters<SearchKeysRequest>) -> Answer<KeyList> {
-        self.ask(request, Datasets::search_keys).await
-    }
-
-    /// Find values by a part of their text, in one key or in all keys.
-    #[tool(annotations(read_only_hint = true, open_world_hint = false))]
-    async fn search_values(&self, Parameters(request): Parameters<SearchValuesRequest>) -> Answer<TagList> {
-        self.ask(request, Datasets::search_values).await
+    async fn search_tags(&self, Parameters(request): Parameters<SearchRequest>) -> Answer<TagList> {
+        self.ask(request, Datasets::search).await
     }
 }
 
