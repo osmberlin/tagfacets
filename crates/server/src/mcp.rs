@@ -10,9 +10,10 @@ use rmcp::{ServerHandler, ServiceExt, tool, tool_handler, tool_router};
 use tagfacets_core::query::{Breakdown, ItemBreakdown, Keys, Matrix};
 
 use crate::service::{
-    BreakdownRequest, Count, CountRequest, DatasetList, Datasets, Error, ItemsRequest, KeysRequest,
-    MatrixRequest, SearchRequest, TagList,
+    BreakdownRequest, Count, CountRequest, DatasetList, Datasets, DocsRequest, Error, ItemsRequest,
+    KeysRequest, MatrixRequest, SearchRequest, TagList,
 };
+use crate::wiki::KeyDocs;
 
 /// Answers MCP requests from the open datasets.
 #[derive(Clone)]
@@ -82,6 +83,13 @@ impl Tools {
     #[tool(annotations(read_only_hint = true, open_world_hint = false))]
     async fn search_tags(&self, Parameters(request): Parameters<SearchRequest>) -> Answer<TagList> {
         self.ask(request, Datasets::search).await
+    }
+
+    /// Look up what the OSM wiki says about a key and its values: short descriptions in English and
+    /// German, approval status, and how many projects use it.
+    #[tool(annotations(read_only_hint = true, open_world_hint = false))]
+    async fn explain_key(&self, Parameters(request): Parameters<DocsRequest>) -> Answer<KeyDocs> {
+        self.ask(request, Datasets::docs).await
     }
 }
 

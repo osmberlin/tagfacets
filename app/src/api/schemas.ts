@@ -57,3 +57,18 @@ export const keysAnswer = z.object({
   distinct: z.number(),
   keys: z.array(z.object({ key: z.string(), count: z.number(), count_all: z.number() })),
 })
+
+const wikiPage = z.object({ title: z.string(), description: z.string() })
+
+const wikiEntry = z.object({
+  status: z.string().nullable(),
+  projects: z.number(),
+  en: wikiPage.nullable(),
+  de: wikiPage.nullable(),
+})
+export type WikiEntry = z.infer<typeof wikiEntry>
+
+export const docsAnswer = z.object({
+  key: wikiEntry.nullable(),
+  values: z.record(z.string(), wikiEntry),
+})

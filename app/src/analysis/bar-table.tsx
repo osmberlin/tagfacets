@@ -7,6 +7,8 @@ export type BarRow = {
   count: number
   /** Not a value of its own, for example the objects without the key. */
   muted?: boolean
+  /** Short explanation next to the label. */
+  note?: React.ReactNode
   action?: { title: string; run: () => void }
 }
 
@@ -35,24 +37,30 @@ export const BarTable = ({ caption, labelHeading, countHeading, total, rows }: P
       </tr>
     </thead>
     <tbody>
-      {rows.map(({ id, label, count, muted, action }) => (
+      {rows.map(({ id, label, count, muted, note, action }) => (
         <tr key={id} className="group hover:bg-zinc-50">
           <th scope="row" className="py-1 pr-3 text-left font-normal">
-            {action ? (
-              <button
-                type="button"
-                title={action.title}
-                onClick={action.run}
-                className={twJoin(
-                  'block max-w-full cursor-pointer truncate rounded-sm text-left group-hover:underline focus-visible:outline-2 focus-visible:outline-blue-700',
-                  muted ? 'text-zinc-600 italic' : 'font-mono text-blue-800',
-                )}
-              >
-                {label}
-              </button>
-            ) : (
-              <span className="block truncate text-zinc-600 italic">{label}</span>
-            )}
+            <span className="flex items-baseline gap-3">
+              {action ? (
+                <button
+                  type="button"
+                  title={action.title}
+                  onClick={action.run}
+                  className={twJoin(
+                    note ? 'max-w-3/5 shrink-0' : 'max-w-full',
+                    'block cursor-pointer truncate rounded-sm text-left group-hover:underline focus-visible:outline-2 focus-visible:outline-blue-700',
+                    muted ? 'text-zinc-600 italic' : 'font-mono text-blue-800',
+                  )}
+                >
+                  {label}
+                </button>
+              ) : (
+                <span className="block truncate text-zinc-600 italic">{label}</span>
+              )}
+              {note && (
+                <span className="min-w-0 flex-1 truncate text-xs text-zinc-600">{note}</span>
+              )}
+            </span>
             <span aria-hidden className="mt-1 block h-1.5 rounded-r-sm bg-zinc-100">
               <span
                 className={twJoin(

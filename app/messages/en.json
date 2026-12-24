@@ -78,5 +78,9 @@
   "cell_sentence": "{count} objects have {row} and {column}. That is {rowShare} of the row and {columnShare} of the column.",
   "bucket_other": "other values",
   "bucket_missing": "missing",
-  "sum": "Total"
+  "sum": "Total",
+  "footer_wiki": "Descriptions:",
+  "footer_taginfo": "via",
+  "used_by_projects": "{count} projects list this key.",
+  "wiki_link": "Wiki"
 }

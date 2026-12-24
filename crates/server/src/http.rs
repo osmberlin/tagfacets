@@ -51,6 +51,7 @@ fn router(datasets: Arc<Datasets>, app: Option<&Path>, hosts: Vec<String>) -> Ro
         .route("/matrix", question(Datasets::matrix))
         .route("/keys", question(Datasets::keys))
         .route("/search", question(Datasets::search))
+        .route("/docs", question(Datasets::docs))
         .fallback(async || problem(StatusCode::NOT_FOUND, "there is no such endpoint, see docs/api.md"))
         .with_state(datasets.clone())
         // The data is public and read-only, so any website may use it.
@@ -120,6 +121,12 @@ mod tests {
         let folder = tempfile::tempdir().unwrap();
         let pbf = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/paths.osm.pbf");
         tagfacets_core::build::build(&pbf, &folder.path().join("paths.tagfacets"), "paths", |_| {}).unwrap();
+        let page = |title| json!({ "title": title, "description": "About it" });
+        let values =
+            json!({ "gravel": { "status": "in use", "projects": 3, "en": page("Tag:surface=gravel") } });
+        let wiki =
+            json!({ "keys": { "surface": { "projects": 61, "en": page("Key:surface"), "values": values } } });
+        std::fs::write(folder.path().join("wiki.json"), wiki.to_string()).unwrap();
         let datasets = Arc::new(Datasets::open(folder.path()).unwrap());
         let response = router(datasets, None, Vec::new()).oneshot(request).await.unwrap();
         let status = response.status();
@@ -164,6 +171,17 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn quotes_the_wiki() {
+        let (_, docs) = api("/docs?key=surface").await;
+        assert_eq!(docs["key"]["projects"], 61);
+        assert_eq!(docs["values"]["gravel"]["en"]["title"], "Tag:surface=gravel");
+        let (_, docs) = api("/docs?key=surface&value=mud").await;
+        assert_eq!(docs["values"], json!({}));
+        let (status, docs) = api("/docs?key=nope").await;
+        assert_eq!((status, &docs["key"]), (StatusCode::OK, &Value::Null));
+    }
+
+    #[tokio::test]
     async fn explains_mistakes() {
         for (path, status, text) in [
             ("/count?dataset=nope", StatusCode::NOT_FOUND, "no dataset `nope`"),
@@ -198,7 +216,7 @@ mod tests {
         let tools = mcp("tools/list", json!({})).await;
         let names: Vec<_> =
             tools["tools"].as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap()).collect();
-        assert_eq!(names.len(), 7, "{names:?}");
+        assert_eq!(names.len(), 8, "{names:?}");
 
         let arguments = json!({ "dataset": "paths", "filter": ["highway=track"], "key": "surface" });
         let split = mcp("tools/call", json!({ "name": "split_by_key", "arguments": arguments })).await;

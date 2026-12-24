@@ -1,18 +1,32 @@
 import { useQuery } from '@tanstack/react-query'
-import { breakdownQuery, type Selection } from '@/api/queries'
+import { breakdownQuery, docsQuery, type Selection } from '@/api/queries'
+import type { WikiEntry } from '@/api/schemas'
 import { valueLabel } from '@/filter/describe-filter'
 import * as m from '@/paraglide/messages'
 import { Button } from '@/shared/button'
 import { formatCount, formatShare } from '@/shared/format'
+import { StatusBadge } from '@/wiki/status-badge'
+import { isDiscouraged, wikiPage } from '@/wiki/wiki-page'
 import { type BarRow, BarTable } from './bar-table'
 import { ErrorNote } from './panel'
 import { useAnalysis } from './use-analysis'
+
+const noteOn = (entry?: WikiEntry) => {
+  if (!entry) return undefined
+  const description = wikiPage(entry)?.description
+  return (
+    <span title={description}>
+      {isDiscouraged(entry) && <StatusBadge entry={entry} />} {description}
+    </span>
+  )
+}
 
 type Props = { selection: Selection; by: string; limit: number; onMore: () => void }
 
 export const Breakdown = ({ selection, by, limit, onMore }: Props) => {
   const { addFilter } = useAnalysis()
   const { data, error } = useQuery(breakdownQuery(selection, { key: by, limit }))
+  const docs = useQuery(docsQuery(by)).data?.values
   if (error) return <ErrorNote error={error} />
   if (!data) return null
 
@@ -21,6 +35,7 @@ export const Breakdown = ({ selection, by, limit, onMore }: Props) => {
     id: `=${value}`,
     label: valueLabel(value),
     count,
+    note: noteOn(docs?.[value]),
     action: {
       title: m.add_filter_title({ filter: `${by}=${value}` }),
       run: () => addFilter({ key: by, kind: 'in', values: [value] }),

@@ -12,11 +12,16 @@ use tagfacets_core::index::{Meta, PerType};
 use tagfacets_core::query::{self, Breakdown, ItemBreakdown, Keys, Matrix, Page, Selection, TagCount};
 use tagfacets_core::{Filter, Index, ObjectType};
 
+use crate::wiki::{KeyDocs, Wiki};
+
 const MAX_LIST: usize = 1000;
 const MAX_MATRIX: usize = 50;
 
-/// All open index files, by dataset id.
-pub struct Datasets(Vec<(String, Index)>);
+/// All open index files, by dataset id, and the wiki descriptions.
+pub struct Datasets {
+    indexes: Vec<(String, Index)>,
+    wiki: Wiki,
+}
 
 /// Why a question has no answer.
 #[derive(Debug, PartialEq, Eq)]
@@ -160,6 +165,17 @@ pub struct SearchRequest {
     pub limit: usize,
 }
 
+/// Which key or tag to explain.
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct DocsRequest {
+    /// The key.
+    pub key: String,
+    /// Only this value. Without it, all documented values.
+    #[serde(default)]
+    pub value: Option<String>,
+}
+
 fn default_list() -> usize {
     20
 }
@@ -196,11 +212,11 @@ impl Datasets {
         }
         ensure!(!datasets.is_empty(), "{} holds no *.tagfacets file, run `build` first", folder.display());
         datasets.sort_by(|(a, _), (b, _)| a.cmp(b));
-        Ok(Self(datasets))
+        Ok(Self { indexes: datasets, wiki: Wiki::open(folder)? })
     }
 
     fn index(&self, id: &str) -> Result<&Index, Error> {
-        let found = self.0.iter().find(|(name, _)| name == id);
+        let found = self.indexes.iter().find(|(name, _)| name == id);
         found.map(|(_, index)| index).ok_or_else(|| Error::UnknownDataset(id.to_owned()))
     }
 
@@ -211,7 +227,7 @@ impl Datasets {
     /// All datasets by id.
     pub fn list(&self) -> DatasetList {
         let datasets =
-            self.0.iter().map(|(id, index)| Dataset { id: id.clone(), meta: index.meta().clone() });
+            self.indexes.iter().map(|(id, index)| Dataset { id: id.clone(), meta: index.meta().clone() });
         DatasetList { datasets: datasets.collect() }
     }
 
@@ -240,6 +256,13 @@ impl Datasets {
     /// List the keys on the selected objects.
     pub fn keys(&self, r: &KeysRequest) -> Result<Keys, Error> {
         Ok(self.select(&r.dataset, &r.types, &r.filter)?.keys(page(&r.text, r.limit)))
+    }
+
+    /// Look up what the OSM wiki says.
+    // Wrapped in a `Result` like the other questions, so that all of them share one signature.
+    #[allow(clippy::unnecessary_wraps)]
+    pub fn docs(&self, r: &DocsRequest) -> Result<KeyDocs, Error> {
+        Ok(self.wiki.docs(&r.key, r.value.as_deref()))
     }
 
     /// Find tags of any key by their value.

@@ -3,6 +3,7 @@
 mod http;
 mod mcp;
 mod service;
+mod wiki;
 
 use std::net::SocketAddr;
 use std::path::PathBuf;

@@ -2,7 +2,7 @@
 const strict = process.env.KNIP_STRICT === '1'
 
 export default {
-  entry: ['src/main.tsx', 'src/routes/**/*.tsx', 'src/**/*.test.ts'],
+  entry: ['src/main.tsx', 'scripts/*.ts', 'src/routes/**/*.tsx', 'src/**/*.test.ts'],
   // Loaded by name in project.inlang/settings.json.
   ignoreDependencies: ['@inlang/plugin-message-format'],
   rules: {

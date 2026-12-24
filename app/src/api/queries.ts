@@ -5,6 +5,7 @@ import {
   breakdownAnswer,
   countAnswer,
   datasetsAnswer,
+  docsAnswer,
   itemsAnswer,
   keysAnswer,
   matrixAnswer,
@@ -54,6 +55,13 @@ export const datasetsQuery = queryOptions({
   queryKey: ['datasets'],
   queryFn: ({ signal }) => get('datasets', datasetsAnswer, {}, signal),
 })
+
+/** What the OSM wiki says about a key and its values. */
+export const docsQuery = (key: string) =>
+  queryOptions({
+    queryKey: ['docs', key],
+    queryFn: ({ signal }) => get('docs', docsAnswer, { key }, signal),
+  })
 
 export const countQuery = (selection: Selection) => question('count', countAnswer, selection)
 

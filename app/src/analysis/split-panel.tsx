@@ -4,6 +4,7 @@ import { useState } from 'react'
 import type { Selection } from '@/api/queries'
 import * as m from '@/paraglide/messages'
 import { Button, buttonClasses } from '@/shared/button'
+import { KeyDocs } from '@/wiki/key-docs'
 import { Breakdown } from './breakdown'
 import { CrossTable } from './cross-table'
 import { ItemBreakdown } from './item-breakdown'
@@ -60,6 +61,8 @@ export const SplitPanel = () => {
 
   return (
     <Panel title={m.split_title()} controls={controls}>
+      {by !== undefined && <KeyDocs name={by} />}
+      {cross !== undefined && <KeyDocs name={cross} />}
       <SplitContent key={`${by} ${cross} ${items}`} />
     </Panel>
   )
