@@ -1,0 +1,212 @@
+//! The HTTP API, see `docs/api.md`.
+
+use std::net::SocketAddr;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use anyhow::Result;
+use axum::extract::{FromRequestParts, State};
+use axum::http::request::Parts;
+use axum::http::{HeaderValue, StatusCode, header};
+use axum::response::{IntoResponse, Response};
+use axum::routing::{get, get_service};
+use axum::{Json, Router};
+use serde::Serialize;
+use serde::de::DeserializeOwned;
+use tower_http::compression::CompressionLayer;
+use tower_http::cors::CorsLayer;
+use tower_http::services::{ServeDir, ServeFile};
+
+use crate::mcp;
+use crate::service::{Datasets, Error};
+
+/// Serve until Ctrl-C.
+pub async fn serve(
+    datasets: Arc<Datasets>,
+    app: Option<PathBuf>,
+    listen: SocketAddr,
+    hosts: Vec<String>,
+) -> Result<()> {
+    let listener = tokio::net::TcpListener::bind(listen).await?;
+    eprintln!("listening on http://{}", listener.local_addr()?);
+    let router = router(datasets, app.as_deref(), hosts);
+    axum::serve(listener, router).with_graceful_shutdown(shutdown()).await?;
+    Ok(())
+}
+
+async fn shutdown() {
+    if let Err(error) = tokio::signal::ctrl_c().await {
+        eprintln!("cannot listen for Ctrl-C: {error}");
+        std::future::pending::<()>().await;
+    }
+}
+
+/// All routes. `app` is the folder of the built web app, `hosts` are extra host names for MCP.
+fn router(datasets: Arc<Datasets>, app: Option<&Path>, hosts: Vec<String>) -> Router {
+    let api = Router::new()
+        .route("/datasets", get(async |State(d): State<Arc<Datasets>>| Json(d.list())))
+        .route("/count", question(Datasets::count))
+        .route("/breakdown", question(Datasets::breakdown))
+        .route("/items", question(Datasets::items))
+        .route("/matrix", question(Datasets::matrix))
+        .route("/keys", question(Datasets::keys))
+        .route("/search/keys", question(Datasets::search_keys))
+        .route("/search/values", question(Datasets::search_values))
+        .fallback(async || problem(StatusCode::NOT_FOUND, "there is no such endpoint, see docs/api.md"))
+        .with_state(datasets.clone())
+        // The data is public and read-only, so any website may use it.
+        .layer(CorsLayer::permissive());
+    let mut router = Router::new().nest("/api", api).nest_service("/mcp", mcp::http_service(datasets, hosts));
+    if let Some(app) = app {
+        // Unknown paths get the app, which does its own routing.
+        let files = ServeDir::new(app).fallback(ServeFile::new(app.join("index.html")));
+        router = router.fallback_service(get_service(files));
+    }
+    router.layer(CompressionLayer::new())
+}
+
+/// A GET route that reads its parameters from the query string and answers with JSON.
+fn question<R, A>(answer: fn(&Datasets, &R) -> Result<A, Error>) -> axum::routing::MethodRouter<Arc<Datasets>>
+where
+    R: DeserializeOwned + Send + 'static,
+    A: Serialize + Send + 'static,
+{
+    get(async move |State(datasets): State<Arc<Datasets>>, Params(request): Params<R>| {
+        // Counting is pure computation and must not block the threads that serve connections.
+        let answer = tokio::task::spawn_blocking(move || answer(&datasets, &request)).await;
+        match answer {
+            Ok(Ok(answer)) => {
+                let cache = (header::CACHE_CONTROL, HeaderValue::from_static("public, max-age=300"));
+                ([cache], Json(answer)).into_response()
+            }
+            Ok(Err(error @ Error::UnknownDataset(_))) => problem(StatusCode::NOT_FOUND, &error.to_string()),
+            Err(error) => {
+                eprintln!("a query crashed: {error}");
+                problem(StatusCode::INTERNAL_SERVER_ERROR, "the query failed")
+            }
+        }
+    })
+}
+
+fn problem(status: StatusCode, message: &str) -> Response {
+    (status, Json(serde_json::json!({ "error": message }))).into_response()
+}
+
+/// Query string parameters. Repeated names become lists.
+struct Params<T>(T);
+
+impl<T: DeserializeOwned, S: Send + Sync> FromRequestParts<S> for Params<T> {
+    type Rejection = Response;
+
+    async fn from_request_parts(parts: &mut Parts, state: &S) -> Result<Self, Response> {
+        match axum_extra::extract::Query::from_request_parts(parts, state).await {
+            Ok(axum_extra::extract::Query(params)) => Ok(Self(params)),
+            Err(error) => Err(problem(StatusCode::BAD_REQUEST, &error.body_text())),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use axum::body::Body;
+    use axum::http::Request;
+    use http_body_util::BodyExt;
+    use serde_json::{Value, json};
+    use tower::ServiceExt;
+
+    use super::*;
+
+    /// The app on a small real extract: `tests/data/README.md` says what is in it.
+    async fn send(request: Request<Body>) -> (StatusCode, Value) {
+        let folder = tempfile::tempdir().unwrap();
+        let pbf = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/paths.osm.pbf");
+        tagfacets_core::build::build(&pbf, &folder.path().join("paths.tagfacets"), "paths", |_| {}).unwrap();
+        let datasets = Arc::new(Datasets::open(folder.path()).unwrap());
+        let response = router(datasets, None, Vec::new()).oneshot(request).await.unwrap();
+        let status = response.status();
+        let body = response.into_body().collect().await.unwrap().to_bytes();
+        (status, serde_json::from_slice(&body).unwrap_or(Value::Null))
+    }
+
+    async fn api(path: &str) -> (StatusCode, Value) {
+        send(Request::get(format!("/api{path}")).body(Body::empty()).unwrap()).await
+    }
+
+    #[tokio::test]
+    async fn answers_questions() {
+        let (status, datasets) = api("/datasets").await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(datasets["datasets"][0]["id"], "paths");
+        assert_eq!(datasets["datasets"][0]["tagged"], json!({ "node": 2, "way": 5, "relation": 1 }));
+
+        let (_, count) =
+            api("/count?dataset=paths&filter=highway%3Dtrack&filter=!surface&type=way&type=node").await;
+        assert_eq!(count, json!({ "total": 1, "by_type": { "node": 0, "way": 1, "relation": 0 } }));
+
+        let (_, split) = api("/breakdown?dataset=paths&filter=highway&key=surface&limit=1").await;
+        let gravel = json!([{ "value": "gravel", "count": 2 }]);
+        assert_eq!(split, json!({ "total": 5, "missing": 2, "distinct": 2, "values": gravel, "other": 1 }));
+
+        let (_, items) = api("/items?dataset=paths&key=traffic_sign&filter=traffic_sign").await;
+        assert_eq!(items["items"][0], json!({ "value": "1022-10", "count": 2 }));
+
+        let (_, matrix) =
+            api("/matrix?dataset=paths&filter=highway&row_key=highway&column_key=surface").await;
+        assert_eq!(matrix["rows"][0], json!({ "kind": "value", "value": "track", "count": 3 }));
+        assert_eq!(matrix["cells"][0], json!([2, 0, 0, 1]));
+
+        let (_, keys) = api("/keys?dataset=paths&filter=highway%3Dtrack&limit=2").await;
+        assert_eq!(keys["keys"][1], json!({ "key": "surface", "count": 2, "count_all": 3 }));
+
+        let (_, keys) = api("/search/keys?dataset=paths&text=SIGN").await;
+        assert_eq!(keys["keys"][0]["key"], "traffic_sign");
+        let (_, tags) = api("/search/values?dataset=paths&text=grav").await;
+        assert_eq!(tags["tags"], json!([{ "key": "surface", "value": "gravel", "count": 2 }]));
+    }
+
+    #[tokio::test]
+    async fn explains_mistakes() {
+        for (path, status, text) in [
+            ("/count?dataset=nope", StatusCode::NOT_FOUND, "no dataset `nope`"),
+            ("/count", StatusCode::BAD_REQUEST, "missing field `dataset`"),
+            ("/count?dataset=paths&filters=highway", StatusCode::BAD_REQUEST, "unknown field `filters`"),
+            ("/count?dataset=paths&filter=%3Dx", StatusCode::BAD_REQUEST, "the key is empty"),
+            ("/count?dataset=paths&type=area", StatusCode::BAD_REQUEST, "unknown variant `area`"),
+            ("/nope", StatusCode::NOT_FOUND, "no such endpoint"),
+        ] {
+            let (got, body) = api(path).await;
+            assert_eq!(got, status, "{path}");
+            assert!(body["error"].as_str().unwrap().contains(text), "{path}: {body}");
+        }
+    }
+
+    async fn mcp(method: &str, params: Value) -> Value {
+        let body = json!({ "jsonrpc": "2.0", "id": 1, "method": method, "params": params });
+        let request = Request::post("/mcp")
+            .header("host", "localhost")
+            .header("content-type", "application/json")
+            .header("accept", "application/json, text/event-stream")
+            .header("mcp-protocol-version", "2025-06-18")
+            .body(Body::from(body.to_string()))
+            .unwrap();
+        let (status, body) = send(request).await;
+        assert_eq!(status, StatusCode::OK, "{method}: {body}");
+        body["result"].clone()
+    }
+
+    #[tokio::test]
+    async fn mcp_offers_the_same_questions() {
+        let tools = mcp("tools/list", json!({})).await;
+        let names: Vec<_> =
+            tools["tools"].as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap()).collect();
+        assert_eq!(names.len(), 8, "{names:?}");
+
+        let arguments = json!({ "dataset": "paths", "filter": ["highway=track"], "key": "surface" });
+        let split = mcp("tools/call", json!({ "name": "split_by_key", "arguments": arguments })).await;
+        assert_eq!(split["structuredContent"]["values"], json!([{ "value": "gravel", "count": 2 }]));
+
+        let arguments = json!({ "dataset": "nope" });
+        let failed = mcp("tools/call", json!({ "name": "count_objects", "arguments": arguments })).await;
+        assert_eq!(failed["isError"], true);
+    }
+}

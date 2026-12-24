@@ -1,10 +1,17 @@
 //! `tagfacets`: build index files and answer questions about them.
 
+mod http;
+mod mcp;
+mod service;
+
+use std::net::SocketAddr;
 use std::path::PathBuf;
+use std::sync::Arc;
 use std::time::Instant;
 
 use anyhow::Result;
 use clap::{Args, Parser, Subcommand};
+use service::Datasets;
 use tagfacets_core::{Filter, Index, ObjectType, build, query};
 
 #[derive(Parser)]
@@ -25,6 +32,27 @@ enum Command {
         /// Name of the region. Default: the file name of the PBF up to the first `-` or `.`.
         #[arg(long)]
         region: Option<String>,
+    },
+    /// Serve the HTTP API, the MCP endpoint and the web app.
+    Serve {
+        /// Folder with index files (`*.tagfacets`). The file name becomes the dataset id.
+        #[arg(long, default_value = "data")]
+        data: PathBuf,
+        /// Folder with the built web app.
+        #[arg(long)]
+        app: Option<PathBuf>,
+        /// Address to listen on.
+        #[arg(long, default_value = "127.0.0.1:8080")]
+        listen: SocketAddr,
+        /// Public host name that MCP clients use. Can be repeated. Local names always work.
+        #[arg(long = "host")]
+        hosts: Vec<String>,
+    },
+    /// Speak MCP over standard input and output, for local AI clients.
+    Mcp {
+        /// Folder with index files (`*.tagfacets`).
+        #[arg(long, default_value = "data")]
+        data: PathBuf,
     },
     /// Ask one question and print the answer as JSON.
     Query(Query),
@@ -62,9 +90,18 @@ fn main() -> Result<()> {
             });
             build::build(&pbf, &out, &region, |line| eprintln!("{line}"))?;
         }
+        Command::Serve { data, app, listen, hosts } => {
+            let datasets = Arc::new(Datasets::open(&data)?);
+            block_on(http::serve(datasets, app, listen, hosts))?;
+        }
+        Command::Mcp { data } => block_on(mcp::serve_stdio(Arc::new(Datasets::open(&data)?)))?,
         Command::Query(q) => run_query(&q)?,
     }
     Ok(())
+}
+
+fn block_on(task: impl Future<Output = Result<()>>) -> Result<()> {
+    tokio::runtime::Builder::new_multi_thread().enable_all().build()?.block_on(task)
 }
 
 fn run_query(q: &Query) -> Result<()> {
@@ -76,9 +113,7 @@ fn run_query(q: &Query) -> Result<()> {
         [] => serde_json::json!({ "total": selection.total(), "by_type": selection.by_type() }),
         [key] if q.items => serde_json::to_value(selection.item_breakdown(key, q.limit))?,
         [key] => serde_json::to_value(selection.breakdown(key, q.limit))?,
-        [rows, columns, ..] => {
-            serde_json::to_value(selection.matrix(rows, columns, q.limit, q.limit))?
-        }
+        [rows, columns, ..] => serde_json::to_value(selection.matrix(rows, columns, q.limit, q.limit))?,
     };
     eprintln!("{:.2} ms", started.elapsed().as_secs_f64() * 1000.0);
     println!("{}", serde_json::to_string_pretty(&answer)?);

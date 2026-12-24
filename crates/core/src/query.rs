@@ -146,25 +146,17 @@ pub struct TagCount {
 /// Select the objects of the given types that match every filter. No types means all types.
 #[must_use]
 pub fn select<'a>(index: &'a Index, types: &[ObjectType], filters: &[Filter]) -> Selection<'a> {
-    let wanted = ObjectType::ALL
-        .into_iter()
-        .filter(|t| types.is_empty() || types.contains(t));
+    let wanted = ObjectType::ALL.into_iter().filter(|t| types.is_empty() || types.contains(t));
     let mut selected = runs::union(wanted.map(|t| index.type_run(t)).collect());
 
     // Rare conditions first: everything after them has less to do.
-    let mut filters: Vec<(&Filter, Option<KeyId>)> = filters
-        .iter()
-        .map(|f| (f, index.find_key(&f.key)))
-        .collect();
+    let mut filters: Vec<(&Filter, Option<KeyId>)> =
+        filters.iter().map(|f| (f, index.find_key(&f.key))).collect();
     filters.sort_by_key(|(filter, key)| cost(index, &filter.matcher, *key));
     for (filter, key) in filters {
         selected = apply(index, selected, &filter.matcher, key);
     }
-    Selection {
-        index,
-        total: runs::total(&selected),
-        runs: selected,
-    }
+    Selection { index, total: runs::total(&selected), runs: selected }
 }
 
 /// Rough number of objects a condition leaves. Conditions that remove objects come last.
@@ -172,54 +164,35 @@ fn cost(index: &Index, matcher: &Matcher, key: Option<KeyId>) -> u64 {
     let Some(key) = key else { return 0 };
     match matcher {
         Matcher::Exists | Matcher::Contains(_) | Matcher::HasItem(_) => index.key_count(key),
-        Matcher::In(values) => values
-            .iter()
-            .filter_map(|v| index.find_value(key, v))
-            .map(|v| index.value_count(v))
-            .sum(),
+        Matcher::In(values) => {
+            values.iter().filter_map(|v| index.find_value(key, v)).map(|v| index.value_count(v)).sum()
+        }
         Matcher::Missing | Matcher::NotIn(_) => u64::MAX,
     }
 }
 
 fn apply(index: &Index, selected: Vec<Run>, matcher: &Matcher, key: Option<KeyId>) -> Vec<Run> {
     let Some(key) = key else {
-        return if *matcher == Matcher::Missing {
-            selected
-        } else {
-            Vec::new()
-        };
+        return if *matcher == Matcher::Missing { selected } else { Vec::new() };
     };
-    let find = |values: &[String]| {
-        values
-            .iter()
-            .filter_map(|v| index.find_value(key, v))
-            .collect::<Vec<_>>()
-    };
+    let find = |values: &[String]| values.iter().filter_map(|v| index.find_value(key, v)).collect::<Vec<_>>();
     match matcher {
         Matcher::Exists => runs::intersect(&selected, index.key_runs(key)),
         Matcher::Missing => runs::subtract(&selected, index.key_runs(key)),
         Matcher::In(values) => with_any(index, &selected, &find(values)),
         Matcher::NotIn(values) => {
             let with_key = runs::intersect(&selected, index.key_runs(key));
-            find(values).into_iter().fold(with_key, |rest, value| {
-                runs::subtract(&rest, index.value_runs(value))
-            })
+            find(values)
+                .into_iter()
+                .fold(with_key, |rest, value| runs::subtract(&rest, index.value_runs(value)))
         }
         Matcher::Contains(text) => {
             let needle = items::lower(text);
-            with_any(
-                index,
-                &selected,
-                &matching(index, key, |value| items::lower(value).contains(&*needle)),
-            )
+            with_any(index, &selected, &matching(index, key, |value| items::lower(value).contains(&*needle)))
         }
         Matcher::HasItem(item) => {
             let finder = ItemFinder::new(item);
-            with_any(
-                index,
-                &selected,
-                &matching(index, key, |value| finder.is_in(value)),
-            )
+            with_any(index, &selected, &matching(index, key, |value| finder.is_in(value)))
         }
     }
 }
@@ -227,11 +200,7 @@ fn apply(index: &Index, selected: Vec<Run>, matcher: &Matcher, key: Option<KeyId
 /// Values of `key` whose text satisfies `test`.
 fn matching(index: &Index, key: KeyId, test: impl Fn(&str) -> bool + Sync) -> Vec<ValueId> {
     let values: Vec<ValueId> = index.values(key).into_iter().collect();
-    values
-        .into_par_iter()
-        .with_min_len(MIN_PARALLEL)
-        .filter(|&v| test(index.value_name(v)))
-        .collect()
+    values.into_par_iter().with_min_len(MIN_PARALLEL).filter(|&v| test(index.value_name(v))).collect()
 }
 
 /// The part of `selected` with any of `values`.
@@ -283,10 +252,7 @@ impl Selection<'_> {
             other: with_key - listed,
             values: counts
                 .into_iter()
-                .map(|(v, count)| ValueCount {
-                    value: self.index.value_name(v).to_owned(),
-                    count,
-                })
+                .map(|(v, count)| ValueCount { value: self.index.value_name(v).to_owned(), count })
                 .collect(),
         }
     }
@@ -312,10 +278,7 @@ impl Selection<'_> {
             distinct,
             items: items
                 .into_iter()
-                .map(|(item, count)| ValueCount {
-                    value: item.to_owned(),
-                    count,
-                })
+                .map(|(item, count)| ValueCount { value: item.to_owned(), count })
                 .collect(),
         }
     }
@@ -325,10 +288,7 @@ impl Selection<'_> {
     pub fn matrix(&self, row_key: &str, column_key: &str, rows: usize, columns: usize) -> Matrix {
         let row_key = self.index.find_key(row_key);
         let column_key = self.index.find_key(column_key);
-        let top = |key: Option<KeyId>, limit| {
-            key.map(|key| self.top_values(key, limit))
-                .unwrap_or_default()
-        };
+        let top = |key: Option<KeyId>, limit| key.map(|key| self.top_values(key, limit)).unwrap_or_default();
         let (row_values, column_values) = (top(row_key, rows), top(column_key, columns));
 
         let split = |part: &[Run]| -> Vec<u64> { self.split(part, column_key, &column_values) };
@@ -372,18 +332,9 @@ impl Selection<'_> {
         let distinct = counts.len() as u64;
         counts.sort_by_key(|&(_, n)| Reverse(n));
         counts.truncate(limit);
-        let keys = counts
-            .into_iter()
-            .map(|(key, count)| KeyCount {
-                count,
-                ..key_count(self.index, key)
-            })
-            .collect();
-        Keys {
-            total: self.total,
-            distinct,
-            keys,
-        }
+        let keys =
+            counts.into_iter().map(|(key, count)| KeyCount { count, ..key_count(self.index, key) }).collect();
+        Keys { total: self.total, distinct, keys }
     }
 
     fn with_key(&self, key: KeyId) -> u64 {
@@ -411,11 +362,7 @@ impl Selection<'_> {
         let values: Vec<ValueId> = self.index.values(key).into_iter().collect();
         let mut top: Vec<(ValueId, u64)> = Vec::new();
         for step in values.chunks(VALUES_PER_STEP) {
-            let weakest = if top.len() == limit {
-                top.last().map_or(u64::MAX, |&(_, n)| n)
-            } else {
-                0
-            };
+            let weakest = if top.len() == limit { top.last().map_or(u64::MAX, |&(_, n)| n) } else { 0 };
             if self.index.value_count(step[0]) <= weakest {
                 break;
             }
@@ -434,24 +381,17 @@ impl Selection<'_> {
     fn split(&self, part: &[Run], key: Option<KeyId>, values: &[ValueId]) -> Vec<u64> {
         let total = runs::total(part);
         let with_key = key.map_or(0, |key| runs::count_overlap(part, self.index.key_runs(key)));
-        let mut counts: Vec<u64> = values
-            .iter()
-            .map(|&value| runs::count_overlap(part, self.index.value_runs(value)))
-            .collect();
+        let mut counts: Vec<u64> =
+            values.iter().map(|&value| runs::count_overlap(part, self.index.value_runs(value))).collect();
         let listed: u64 = counts.iter().sum();
         counts.extend([with_key - listed, total - with_key]);
         counts
     }
 
     fn buckets(&self, values: &[ValueId], counts: &[u64]) -> Vec<BucketCount> {
-        let values = values.iter().map(|&v| Bucket::Value {
-            value: self.index.value_name(v).to_owned(),
-        });
+        let values = values.iter().map(|&v| Bucket::Value { value: self.index.value_name(v).to_owned() });
         let buckets = values.chain([Bucket::Other, Bucket::Missing]);
-        buckets
-            .zip(counts)
-            .map(|(bucket, &count)| BucketCount { bucket, count })
-            .collect()
+        buckets.zip(counts).map(|(bucket, &count)| BucketCount { bucket, count }).collect()
     }
 }
 
@@ -463,11 +403,7 @@ fn keep_top<T>(counts: &mut Vec<(T, u64)>, limit: usize) {
 
 fn key_count(index: &Index, key: KeyId) -> KeyCount {
     let count = index.key_count(key);
-    KeyCount {
-        key: index.key_name(key).to_owned(),
-        count,
-        count_all: count,
-    }
+    KeyCount { key: index.key_name(key).to_owned(), count, count_all: count }
 }
 
 /// Keys whose name contains `text`, ignoring case. An exact match comes first, then by frequency.
@@ -475,18 +411,9 @@ fn key_count(index: &Index, key: KeyId) -> KeyCount {
 pub fn search_keys(index: &Index, text: &str, limit: usize) -> Vec<KeyCount> {
     let needle = items::lower(text);
     let exact = index.find_key(text);
-    let others = index
-        .keys()
-        .iter()
-        .copied()
-        .filter(|&key| Some(key) != exact);
+    let others = index.keys().iter().copied().filter(|&key| Some(key) != exact);
     let others = others.filter(|&key| items::lower(index.key_name(key)).contains(&*needle));
-    exact
-        .into_iter()
-        .chain(others)
-        .take(limit)
-        .map(|key| key_count(index, key))
-        .collect()
+    exact.into_iter().chain(others).take(limit).map(|key| key_count(index, key)).collect()
 }
 
 /// Tags whose value contains `text`, ignoring case: of one key, or of all keys. Exact matches come
@@ -506,19 +433,10 @@ pub fn search_values(index: &Index, key: Option<&str>, text: &str, limit: usize)
             let exact = index.find_value(key, text);
             hits.retain(|&hit| Some(hit) != exact);
             hits.truncate(limit);
-            exact
-                .into_iter()
-                .chain(hits)
-                .map(move |value| (key, value))
-                .collect::<Vec<_>>()
+            exact.into_iter().chain(hits).map(move |value| (key, value)).collect::<Vec<_>>()
         })
         .collect();
-    found.sort_by_key(|&(_, value)| {
-        (
-            index.value_name(value) != text,
-            Reverse(index.value_count(value)),
-        )
-    });
+    found.sort_by_key(|&(_, value)| (index.value_name(value) != text, Reverse(index.value_count(value))));
     found.truncate(limit);
     let tag = |(key, value)| TagCount {
         key: index.key_name(key).to_owned(),

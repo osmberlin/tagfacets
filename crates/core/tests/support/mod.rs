@@ -15,13 +15,7 @@ pub struct Object {
 
 impl Object {
     pub fn new(kind: ObjectType, tags: &[(&str, &str)]) -> Self {
-        Self {
-            kind,
-            tags: tags
-                .iter()
-                .map(|&(k, v)| (k.to_owned(), v.to_owned()))
-                .collect(),
-        }
+        Self { kind, tags: tags.iter().map(|&(k, v)| (k.to_owned(), v.to_owned())).collect() }
     }
 }
 
@@ -30,10 +24,7 @@ pub struct Rng(pub u64);
 
 impl Rng {
     pub fn below(&mut self, n: usize) -> usize {
-        self.0 = self
-            .0
-            .wrapping_mul(6_364_136_223_846_793_005)
-            .wrapping_add(1_442_695_040_888_963_407);
+        self.0 = self.0.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
         ((self.0 >> 33) as usize) % n
     }
 
@@ -48,14 +39,8 @@ impl Rng {
     }
 }
 
-const SIGNS: [&str; 6] = [
-    "DE:240",
-    "DE:240,1022-10",
-    "DE:1022-10",
-    "DE:1022-101",
-    "DE:239;DE:1022-10",
-    "none",
-];
+const SIGNS: [&str; 6] =
+    ["DE:240", "DE:240,1022-10", "DE:1022-10", "DE:1022-101", "DE:239;DE:1022-10", "none"];
 
 pub fn random_objects(rng: &mut Rng, n: usize) -> Vec<Object> {
     let object = |_| {
@@ -70,10 +55,7 @@ pub fn random_objects(rng: &mut Rng, n: usize) -> Vec<Object> {
             };
             tags.insert(format!("key{key}"), value);
         }
-        Object {
-            kind: *rng.pick(&ObjectType::ALL),
-            tags,
-        }
+        Object { kind: *rng.pick(&ObjectType::ALL), tags }
     };
     (0..n).map(object).collect()
 }
@@ -132,11 +114,7 @@ pub fn write_pbf<'a>(path: &Path, timestamp: u64, blocks: impl Iterator<Item = &
         let mut dense = Vec::new();
         let mut nodes = 0;
         for object in objects {
-            let tags: Vec<(u64, u64)> = object
-                .tags
-                .iter()
-                .map(|(k, v)| (number(k), number(v)))
-                .collect();
+            let tags: Vec<(u64, u64)> = object.tags.iter().map(|(k, v)| (number(k), number(v))).collect();
             if object.kind == ObjectType::Node {
                 nodes += 1;
                 dense.extend(tags.iter().flat_map(|&(k, v)| [k, v]).chain([0]));
@@ -148,11 +126,7 @@ pub fn write_pbf<'a>(path: &Path, timestamp: u64, blocks: impl Iterator<Item = &
             field(2, &packed(tags.iter().map(|t| t.0)), &mut element);
             field(3, &packed(tags.iter().map(|t| t.1)), &mut element);
             let mut group = Vec::new();
-            field(
-                if object.kind == ObjectType::Way { 3 } else { 4 },
-                &element,
-                &mut group,
-            );
+            field(if object.kind == ObjectType::Way { 3 } else { 4 }, &element, &mut group);
             groups.push(group);
         }
         let mut dense_nodes = Vec::new();
@@ -165,12 +139,14 @@ pub fn write_pbf<'a>(path: &Path, timestamp: u64, blocks: impl Iterator<Item = &
         groups.push(group);
 
         let mut table = Vec::new();
-        strings
-            .iter()
-            .for_each(|s| field(1, s.as_bytes(), &mut table));
+        for s in &strings {
+            field(1, s.as_bytes(), &mut table);
+        }
         let mut block = Vec::new();
         field(1, &table, &mut block);
-        groups.iter().for_each(|g| field(2, g, &mut block));
+        for g in &groups {
+            field(2, g, &mut block);
+        }
         blob("OSMData", &block, &mut out);
     }
 }

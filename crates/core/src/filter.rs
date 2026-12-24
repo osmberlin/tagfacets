@@ -14,6 +14,8 @@
 use std::fmt;
 use std::str::FromStr;
 
+use serde::{Deserialize, Serialize};
+
 /// What the value of a key must look like.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Matcher {
@@ -31,13 +33,47 @@ pub enum Matcher {
     HasItem(String),
 }
 
-/// A condition on one key.
-#[derive(Clone, Debug, PartialEq, Eq)]
+/// A condition on one key. Serialized as its text form.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(try_from = "String", into = "String")]
 pub struct Filter {
     /// The OSM key.
     pub key: String,
     /// The condition on its value.
     pub matcher: Matcher,
+}
+
+impl TryFrom<String> for Filter {
+    type Error = ParseError;
+
+    fn try_from(text: String) -> Result<Self, ParseError> {
+        text.parse()
+    }
+}
+
+impl From<Filter> for String {
+    fn from(filter: Filter) -> Self {
+        filter.to_string()
+    }
+}
+
+#[cfg(feature = "schema")]
+impl schemars::JsonSchema for Filter {
+    fn schema_name() -> std::borrow::Cow<'static, str> {
+        "Filter".into()
+    }
+
+    fn json_schema(_: &mut schemars::SchemaGenerator) -> schemars::Schema {
+        schemars::json_schema!({
+            "type": "string",
+            "description": "One condition on one key. `surface`: has the key. `!surface`: lacks the key. \
+                `surface=gravel|dirt`: value is one of these. `surface!=gravel|dirt`: has the key with another \
+                value. `name~bridge`: value contains the text, ignoring case. `traffic_sign^1022-10`: value \
+                contains this as a whole item, as in `DE:240,1022-10`. A backslash makes the next character \
+                literal.",
+            "examples": ["highway=track", "!surface", "surface=gravel|dirt", "traffic_sign^1022-10"]
+        })
+    }
 }
 
 /// Why a filter text is not valid.
@@ -87,13 +123,8 @@ impl FromStr for Filter {
     type Err = ParseError;
 
     fn from_str(text: &str) -> Result<Self, ParseError> {
-        let error = |reason| ParseError {
-            text: text.to_owned(),
-            reason,
-        };
-        let (negated, body) = text
-            .strip_prefix('!')
-            .map_or((false, text), |rest| (true, rest));
+        let error = |reason| ParseError { text: text.to_owned(), reason };
+        let (negated, body) = text.strip_prefix('!').map_or((false, text), |rest| (true, rest));
         let (key, rest) = take_until(body, |c| matches!(c, '=' | '!' | '~' | '^'));
         if key.is_empty() {
             return Err(error("the key is empty"));
@@ -137,13 +168,7 @@ fn escape(text: &str, special: &[char]) -> String {
 impl fmt::Display for Filter {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let key = escape(&self.key, &['=', '!', '~', '^']);
-        let list = |values: &[String]| {
-            values
-                .iter()
-                .map(|v| escape(v, &['|']))
-                .collect::<Vec<_>>()
-                .join("|")
-        };
+        let list = |values: &[String]| values.iter().map(|v| escape(v, &['|'])).collect::<Vec<_>>().join("|");
         match &self.matcher {
             Matcher::Exists => write!(f, "{key}"),
             Matcher::Missing => write!(f, "!{key}"),
@@ -171,25 +196,13 @@ mod tests {
         assert_eq!(parse("surface").matcher, Matcher::Exists);
         assert_eq!(parse("surface=*").matcher, Matcher::Exists);
         assert_eq!(parse("!surface").matcher, Matcher::Missing);
-        assert_eq!(
-            parse("surface=a|b").matcher,
-            Matcher::In(values(&["a", "b"]))
-        );
+        assert_eq!(parse("surface=a|b").matcher, Matcher::In(values(&["a", "b"])));
         assert_eq!(parse("surface!=a").matcher, Matcher::NotIn(values(&["a"])));
         assert_eq!(parse("name~A=b").matcher, Matcher::Contains("A=b".into()));
-        assert_eq!(
-            parse("traffic_sign^1022-10").matcher,
-            Matcher::HasItem("1022-10".into())
-        );
+        assert_eq!(parse("traffic_sign^1022-10").matcher, Matcher::HasItem("1022-10".into()));
         assert_eq!(parse("oneway:bicycle=no").key, "oneway:bicycle");
-        assert_eq!(
-            parse(r"ref=A\|B|C").matcher,
-            Matcher::In(values(&["A|B", "C"]))
-        );
-        assert_eq!(
-            parse("url=http://x?a=b!").matcher,
-            Matcher::In(values(&["http://x?a=b!"]))
-        );
+        assert_eq!(parse(r"ref=A\|B|C").matcher, Matcher::In(values(&["A|B", "C"])));
+        assert_eq!(parse("url=http://x?a=b!").matcher, Matcher::In(values(&["http://x?a=b!"])));
     }
 
     #[test]
@@ -212,10 +225,7 @@ mod tests {
                 Matcher::Contains(r"a|\b".into()),
                 Matcher::HasItem("1=2".into()),
             ] {
-                let filter = Filter {
-                    key: key.into(),
-                    matcher,
-                };
+                let filter = Filter { key: key.into(), matcher };
                 assert_eq!(parse(&filter.to_string()), filter, "{filter}");
             }
         }

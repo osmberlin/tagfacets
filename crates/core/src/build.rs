@@ -27,19 +27,9 @@ const BLOBS_PER_STEP: usize = 64;
 /// Build the index of `pbf` at `out`. Progress goes to `log`.
 pub fn build(pbf: &Path, out: &Path, region: &str, mut log: impl FnMut(&str)) -> Result<Meta> {
     let started = Instant::now();
-    let mut step = |text: String| {
-        log(&format!(
-            "{:6.1} s  {text}",
-            started.elapsed().as_secs_f64()
-        ))
-    };
+    let mut step = |text: String| log(&format!("{:6.1} s  {text}", started.elapsed().as_secs_f64()));
 
-    let Extract {
-        mut objects,
-        interner,
-        seen,
-        timestamp,
-    } = read_pbf(pbf)?;
+    let Extract { mut objects, interner, seen, timestamp } = read_pbf(pbf)?;
     let tags: u64 = objects.iter().map(|o| o.tags.len() as u64).sum();
     let tagged = PerType::from_fn(|t| objects[t as usize].len() as u64);
     let all_tagged = tagged.node + tagged.way + tagged.relation;
@@ -49,17 +39,8 @@ pub fn build(pbf: &Path, out: &Path, region: &str, mut log: impl FnMut(&str)) ->
     );
     step(format!("read {all_tagged} tagged objects with {tags} tags"));
 
-    let Numbering {
-        final_number,
-        mut keys,
-        mut values,
-        key_values,
-    } = Numbering::new(&interner.into_tags())?;
-    step(format!(
-        "numbered {} tags of {} keys",
-        values.counts.len(),
-        keys.counts.len()
-    ));
+    let Numbering { final_number, mut keys, mut values, key_values } = Numbering::new(&interner.into_tags())?;
+    step(format!("numbered {} tags of {} keys", values.counts.len(), keys.counts.len()));
 
     let mut groups = Vec::new();
     for objects in &mut objects {
@@ -67,41 +48,22 @@ pub fn build(pbf: &Path, out: &Path, region: &str, mut log: impl FnMut(&str)) ->
         groups.push(objects.sorted_groups());
     }
     drop(final_number);
-    step(format!(
-        "sorted into {} distinct tag lists",
-        groups.iter().map(Vec::len).sum::<usize>()
-    ));
+    step(format!("sorted into {} distinct tag lists", groups.iter().map(Vec::len).sum::<usize>()));
 
     let groups = || {
         let by_type = objects.iter().zip(&groups);
-        by_type.flat_map(|(objects, groups)| {
-            groups.iter().map(|g| (objects.tags_of(g.object), g.size))
-        })
+        by_type.flat_map(|(objects, groups)| groups.iter().map(|g| (objects.tags_of(g.object), g.size)))
     };
     let mut key_of_value = vec![0; values.counts.len()];
     for (key, range) in key_values.windows(2).enumerate() {
         key_of_value[range[0] as usize..range[1] as usize].fill(key as u32);
     }
     let key_of = |tag: u32| key_of_value[tag as usize];
-    write_lists(&mut values, || {
-        groups().map(|(tags, size)| (tags.iter().copied(), size))
-    })?;
-    write_lists(&mut keys, || {
-        groups().map(|(tags, size)| (tags.iter().map(|&tag| key_of(tag)), size))
-    })?;
-    step(format!(
-        "made lists: {} MB values, {} MB keys",
-        values.lists.len() >> 20,
-        keys.lists.len() >> 20
-    ));
+    write_lists(&mut values, || groups().map(|(tags, size)| (tags.iter().copied(), size)))?;
+    write_lists(&mut keys, || groups().map(|(tags, size)| (tags.iter().map(|&tag| key_of(tag)), size)))?;
+    step(format!("made lists: {} MB values, {} MB keys", values.lists.len() >> 20, keys.lists.len() >> 20));
 
-    let meta = Meta {
-        region: region.to_owned(),
-        timestamp,
-        objects: seen,
-        tagged,
-        tags,
-    };
+    let meta = Meta { region: region.to_owned(), timestamp, objects: seen, tagged, tags };
     index::write(out, &meta, &keys, &key_values, &values)?;
     step(format!("wrote {}", out.display()));
     Ok(meta)
@@ -132,8 +94,7 @@ struct Group {
 
 fn read_pbf(path: &Path) -> Result<Extract> {
     // SAFETY: The PBF is only read. Changing it during the build would at worst give decode errors.
-    let map =
-        unsafe { Mmap::from_path(path) }.with_context(|| format!("opening {}", path.display()))?;
+    let map = unsafe { Mmap::from_path(path) }.with_context(|| format!("opening {}", path.display()))?;
     let mut timestamp = None;
     let mut blobs: Vec<ByteOffset> = Vec::new();
     for blob in map.blob_iter() {
@@ -167,24 +128,14 @@ fn read_pbf(path: &Path) -> Result<Extract> {
             }
         }
     }
-    Ok(Extract {
-        objects,
-        interner,
-        seen: PerType::from_fn(|t| seen[t as usize]),
-        timestamp,
-    })
+    Ok(Extract { objects, interner, seen: PerType::from_fn(|t| seen[t as usize]), timestamp })
 }
 
 fn decode(map: &Mmap, offset: ByteOffset) -> Result<PrimitiveBlock> {
     let mut reader = map.blob_iter();
     reader.seek(offset);
-    let blob = reader
-        .next()
-        .ok_or_else(|| anyhow!("no blob at {offset:?}"))??;
-    match blob
-        .decode()
-        .with_context(|| format!("decoding the blob at {offset:?}"))?
-    {
+    let blob = reader.next().ok_or_else(|| anyhow!("no blob at {offset:?}"))??;
+    match blob.decode().with_context(|| format!("decoding the blob at {offset:?}"))? {
         BlobDecode::OsmData(block) => Ok(block),
         _ => Err(anyhow!("the blob at {offset:?} holds no OSM data")),
     }
@@ -236,11 +187,8 @@ fn read_block(block: &PrimitiveBlock, interner: &Interner) -> ([Objects; 3], [u6
     for group in block.groups() {
         for node in group.dense_nodes() {
             seen[0] += 1;
-            reader.add(
-                ObjectType::Node,
-                node.raw_tags()
-                    .map(|(k, v)| (k.cast_unsigned(), v.cast_unsigned())),
-            );
+            reader
+                .add(ObjectType::Node, node.raw_tags().map(|(k, v)| (k.cast_unsigned(), v.cast_unsigned())));
         }
         for node in group.nodes() {
             seen[0] += 1;
@@ -255,12 +203,7 @@ fn read_block(block: &PrimitiveBlock, interner: &Interner) -> ([Objects; 3], [u6
             reader.add(ObjectType::Relation, relation.raw_tags());
         }
     }
-    let BlockReader {
-        strings,
-        distinct,
-        mut objects,
-        ..
-    } = reader;
+    let BlockReader { strings, distinct, mut objects, .. } = reader;
     let numbers: Vec<u32> = distinct
         .iter()
         .map(|&((key, value), n)| interner.add(&strings[key as usize], &strings[value as usize], n))
@@ -287,11 +230,7 @@ impl Objects {
 
     fn tags_of(&self, object: u32) -> &[u32] {
         let object = object as usize;
-        let start = if object == 0 {
-            0
-        } else {
-            self.ends[object - 1]
-        };
+        let start = if object == 0 { 0 } else { self.ends[object - 1] };
         &self.tags[start as usize..self.ends[object] as usize]
     }
 
@@ -327,16 +266,12 @@ impl Objects {
             })
             .collect();
         order.par_sort_unstable_by(|a, b| {
-            a.0.cmp(&b.0)
-                .then_with(|| self.tags_of(a.1).cmp(self.tags_of(b.1)))
+            a.0.cmp(&b.0).then_with(|| self.tags_of(a.1).cmp(self.tags_of(b.1)))
         });
         let mut groups: Vec<Group> = Vec::new();
         for same_start in order.chunk_by(|a, b| a.0 == b.0) {
             for same in same_start.chunk_by(|a, b| self.tags_of(a.1) == self.tags_of(b.1)) {
-                groups.push(Group {
-                    object: same[0].1,
-                    size: same.len() as u32,
-                });
+                groups.push(Group { object: same[0].1, size: same.len() as u32 });
             }
         }
         groups
@@ -364,21 +299,14 @@ impl Numbering {
             *objects += u64::from(tag.count);
             values.push(tag);
         }
-        let mut by_key: Vec<_> = by_key
-            .into_iter()
-            .map(|(key, (n, values))| (key, n, values))
-            .collect();
+        let mut by_key: Vec<_> = by_key.into_iter().map(|(key, (n, values))| (key, n, values)).collect();
         by_key.sort_unstable_by(|(key_a, n_a, a), (key_b, n_b, b)| {
             // Compares n / len without rounding.
-            let (a, b) = (
-                u128::from(*n_a) * b.len() as u128,
-                u128::from(*n_b) * a.len() as u128,
-            );
+            let (a, b) = (u128::from(*n_a) * b.len() as u128, u128::from(*n_b) * a.len() as u128);
             b.cmp(&a).then_with(|| key_a.cmp(key_b))
         });
         by_key.par_iter_mut().for_each(|(_, _, values)| {
-            values
-                .sort_unstable_by(|a, b| b.count.cmp(&a.count).then_with(|| a.value.cmp(b.value)));
+            values.sort_unstable_by(|a, b| b.count.cmp(&a.count).then_with(|| a.value.cmp(b.value)));
         });
 
         let mut keys = Table::default();
@@ -397,28 +325,20 @@ impl Numbering {
         }
         keys.sort_by_name(&[0, by_key.len() as u32]);
         values.sort_by_name(&key_values);
-        Ok(Self {
-            final_number,
-            keys,
-            values,
-            key_values,
-        })
+        Ok(Self { final_number, keys, values, key_values })
     }
 }
 
 impl Table {
     fn add(&mut self, name: &[u8], count: u32) -> Result<()> {
-        self.names
-            .extend_from_slice(String::from_utf8_lossy(name).as_bytes());
-        self.name_offsets
-            .push(u32::try_from(self.names.len()).context("names take more than 4 GB")?);
+        self.names.extend_from_slice(String::from_utf8_lossy(name).as_bytes());
+        self.name_offsets.push(u32::try_from(self.names.len()).context("names take more than 4 GB")?);
         self.counts.push(count);
         Ok(())
     }
 
     fn name(&self, i: u32) -> &[u8] {
-        &self.names
-            [self.name_offsets[i as usize] as usize..self.name_offsets[i as usize + 1] as usize]
+        &self.names[self.name_offsets[i as usize] as usize..self.name_offsets[i as usize + 1] as usize]
     }
 
     /// Fill `by_name`, sorting within each range between two neighbours of `borders`.
@@ -447,19 +367,14 @@ where
         sizes[entry] += (varint_len(gap) + varint_len(len)) as u32;
         counts[entry] += len;
     });
-    ensure!(
-        counts == table.counts,
-        "the lists do not match the counted tags"
-    );
+    ensure!(counts == table.counts, "the lists do not match the counted tags");
     drop(counts);
 
     let mut offsets = Vec::with_capacity(entries + 1);
     offsets.push(0u32);
     let mut end = 0u32;
     for size in sizes {
-        end = end
-            .checked_add(size)
-            .context("position lists take more than 4 GB")?;
+        end = end.checked_add(size).context("position lists take more than 4 GB")?;
         offsets.push(end);
     }
     let mut lists = vec![0u8; end as usize];
@@ -503,11 +418,7 @@ fn each_run<E: Iterator<Item = u32>>(
         }
         position += size;
     }
-    for (entry, run) in open
-        .iter()
-        .enumerate()
-        .filter(|(_, run)| run.start != run.end)
-    {
+    for (entry, run) in open.iter().enumerate().filter(|(_, run)| run.start != run.end) {
         emit(entry, run.start - run.before, run.end - run.start);
     }
 }

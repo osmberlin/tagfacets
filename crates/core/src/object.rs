@@ -4,6 +4,7 @@ use serde::{Deserialize, Serialize};
 
 /// The three OSM object types, in index order.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "lowercase")]
 pub enum ObjectType {
     /// A node.
@@ -27,9 +28,7 @@ impl std::str::FromStr for ObjectType {
             "node" => Ok(Self::Node),
             "way" => Ok(Self::Way),
             "relation" => Ok(Self::Relation),
-            _ => Err(format!(
-                "unknown object type `{s}`, expected node, way or relation"
-            )),
+            _ => Err(format!("unknown object type `{s}`, expected node, way or relation")),
         }
     }
 }

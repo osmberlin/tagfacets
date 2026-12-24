@@ -84,10 +84,7 @@ impl Iterator for Decoder<'_> {
     fn next(&mut self) -> Option<Run> {
         let start = self.end.checked_add(self.varint()?)?;
         self.end = start.checked_add(self.varint()?)?;
-        Some(Run {
-            start,
-            end: self.end,
-        })
+        Some(Run { start, end: self.end })
     }
 }
 
@@ -121,10 +118,7 @@ fn for_each_overlap(selection: &[Run], list: impl Iterator<Item = Run>, mut emit
             return;
         }
         while let Some(s) = selection.get(i).filter(|s| s.start < run.end) {
-            emit(Run {
-                start: s.start.max(run.start),
-                end: s.end.min(run.end),
-            });
+            emit(Run { start: s.start.max(run.start), end: s.end.min(run.end) });
             if s.end > run.end {
                 break;
             }
@@ -161,13 +155,7 @@ pub fn subtract(selection: &[Run], list: impl Iterator<Item = Run>) -> Vec<Run> 
                 break;
             }
             if run.start > start {
-                push(
-                    &mut out,
-                    Run {
-                        start,
-                        end: run.start,
-                    },
-                );
+                push(&mut out, Run { start, end: run.start });
             }
             start = start.max(run.end);
             if run.end > s.end {
@@ -215,10 +203,7 @@ mod tests {
     struct Rng(u64);
     impl Rng {
         fn below(&mut self, n: u32) -> u32 {
-            self.0 = self
-                .0
-                .wrapping_mul(6_364_136_223_846_793_005)
-                .wrapping_add(1_442_695_040_888_963_407);
+            self.0 = self.0.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
             ((self.0 >> 33) as u32) % n
         }
         fn set(&mut self) -> BTreeSet<u32> {
@@ -233,21 +218,11 @@ mod tests {
     }
 
     fn runs(set: &BTreeSet<u32>) -> Vec<Run> {
-        union(
-            set.iter()
-                .map(|&p| Run {
-                    start: p,
-                    end: p + 1,
-                })
-                .collect(),
-        )
+        union(set.iter().map(|&p| Run { start: p, end: p + 1 }).collect())
     }
 
     fn positions(runs: &[Run]) -> BTreeSet<u32> {
-        assert!(
-            runs.windows(2).all(|w| w[0].end < w[1].start),
-            "sorted and merged: {runs:?}"
-        );
+        assert!(runs.windows(2).all(|w| w[0].end < w[1].start), "sorted and merged: {runs:?}");
         runs.iter().flat_map(|r| r.start..r.end).collect()
     }
 
@@ -275,28 +250,15 @@ mod tests {
             let both: BTreeSet<u32> = a.intersection(&b).copied().collect();
             assert_eq!(positions(&intersect(&ra, Decoder::new(&eb))), both);
             assert_eq!(count_overlap(&ra, Decoder::new(&eb)), both.len() as u64);
-            assert_eq!(
-                positions(&subtract(&ra, Decoder::new(&eb))),
-                a.difference(&b).copied().collect()
-            );
+            assert_eq!(positions(&subtract(&ra, Decoder::new(&eb))), a.difference(&b).copied().collect());
         }
     }
 
     #[test]
     fn varint_round_trips_at_the_size_borders() {
-        for value in [
-            0,
-            1,
-            127,
-            128,
-            16_383,
-            16_384,
-            2_097_151,
-            2_097_152,
-            268_435_455,
-            268_435_456,
-            u32::MAX,
-        ] {
+        for value in
+            [0, 1, 127, 128, 16_383, 16_384, 2_097_151, 2_097_152, 268_435_455, 268_435_456, u32::MAX]
+        {
             let mut buf = [0; 5];
             let n = write_varint(value, &mut buf);
             assert_eq!(n, varint_len(value), "{value}");
@@ -306,12 +268,7 @@ mod tests {
 
     #[test]
     fn damaged_lists_end_instead_of_panicking() {
-        for bytes in [
-            &[0xff][..],
-            &[0xff; 9][..],
-            &[1][..],
-            &[0xff, 0xff, 0xff, 0xff, 0x0f, 1][..],
-        ] {
+        for bytes in [&[0xff][..], &[0xff; 9][..], &[1][..], &[0xff, 0xff, 0xff, 0xff, 0x0f, 1][..]] {
             assert_eq!(Decoder::new(bytes).count(), 0, "{bytes:?}");
         }
     }

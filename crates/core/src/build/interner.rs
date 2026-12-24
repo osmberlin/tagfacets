@@ -51,9 +51,7 @@ fn hash(key: &[u8], value: &[u8]) -> u64 {
 
 impl Default for Interner {
     fn default() -> Self {
-        Self {
-            shards: (0..SHARDS).map(|_| Mutex::default()).collect(),
-        }
+        Self { shards: (0..SHARDS).map(|_| Mutex::default()).collect() }
     }
 }
 
@@ -65,32 +63,17 @@ impl Interner {
         let hash = hash(key, value);
         // The table uses the top and bottom bits, so take the shard from the middle.
         let shard_number = (hash >> 32) as usize % SHARDS;
-        let mut guard = self.shards[shard_number]
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner);
+        let mut guard = self.shards[shard_number].lock().unwrap_or_else(PoisonError::into_inner);
         let shard = &mut *guard;
-        let found = shard
-            .table
-            .find(hash, |&at| shard.tag(at) == (key, value))
-            .copied();
+        let found = shard.table.find(hash, |&at| shard.tag(at) == (key, value)).copied();
         let at = found.unwrap_or_else(|| {
             let at = shard.entries.len() as u32;
-            let start =
-                u32::try_from(shard.text.len()).expect("under 4 GB of distinct tags per shard");
+            let start = u32::try_from(shard.text.len()).expect("under 4 GB of distinct tags per shard");
             shard.text.extend_from_slice(key);
             shard.text.extend_from_slice(value);
             let (key_len, value_len) = (key.len() as u32, value.len() as u32);
-            shard.entries.push(Entry {
-                start,
-                key_len,
-                value_len,
-                count: 0,
-            });
-            let Shard {
-                table,
-                entries,
-                text,
-            } = shard;
+            shard.entries.push(Entry { start, key_len, value_len, count: 0 });
+            let Shard { table, entries, text } = shard;
             table.insert_unique(hash, at, |&other| {
                 let e = &entries[other as usize];
                 let (k, v) = text[e.start as usize..][..(e.key_len + e.value_len) as usize]
@@ -106,10 +89,7 @@ impl Interner {
     /// End the counting phase and give access to all tags.
     pub fn into_tags(self) -> Tags {
         Tags(
-            self.shards
-                .into_iter()
-                .map(|s| s.into_inner().unwrap_or_else(PoisonError::into_inner))
-                .collect(),
+            self.shards.into_iter().map(|s| s.into_inner().unwrap_or_else(PoisonError::into_inner)).collect(),
         )
     }
 }
@@ -156,13 +136,7 @@ mod tests {
         let tags = interner.into_tags();
         assert_eq!(tags.iter().count(), 5002);
         let found = tags.iter().find(|t| t.number == a).unwrap();
-        assert_eq!(
-            (found.key, found.value, found.count),
-            (&b"ab"[..], &b"c"[..], 5)
-        );
-        assert!(
-            tags.iter()
-                .all(|t| (t.number as usize) < tags.number_bound())
-        );
+        assert_eq!((found.key, found.value, found.count), (&b"ab"[..], &b"c"[..], 5));
+        assert!(tags.iter().all(|t| (t.number as usize) < tags.number_bound()));
     }
 }

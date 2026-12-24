@@ -1,0 +1,120 @@
+//! The MCP server: the same questions as the HTTP API, as tools for AI clients.
+
+use std::sync::Arc;
+
+use anyhow::Result;
+use rmcp::handler::server::wrapper::{Json, Parameters};
+use rmcp::transport::streamable_http_server::session::local::LocalSessionManager;
+use rmcp::transport::{StreamableHttpServerConfig, StreamableHttpService};
+use rmcp::{ServerHandler, ServiceExt, tool, tool_handler, tool_router};
+use tagfacets_core::query::{Breakdown, ItemBreakdown, Keys, Matrix};
+
+use crate::service::{
+    BreakdownRequest, Count, CountRequest, DatasetList, Datasets, Error, KeyList, KeysRequest, MatrixRequest,
+    SearchKeysRequest, SearchValuesRequest, TagList,
+};
+
+/// Answers MCP requests from the open datasets.
+#[derive(Clone)]
+pub struct Tools {
+    datasets: Arc<Datasets>,
+}
+
+type Answer<T> = Result<Json<T>, String>;
+
+impl Tools {
+    async fn ask<R, A>(&self, request: R, answer: fn(&Datasets, &R) -> Result<A, Error>) -> Answer<A>
+    where
+        R: Send + 'static,
+        A: Send + 'static,
+    {
+        let datasets = self.datasets.clone();
+        let answer = tokio::task::spawn_blocking(move || answer(&datasets, &request)).await;
+        let answer = answer.map_err(|error| format!("the query failed: {error}"))?;
+        answer.map(Json).map_err(|error| format!("{error}, see list_datasets"))
+    }
+}
+
+#[tool_router]
+impl Tools {
+    /// List the datasets: region, time of the data, and number of objects.
+    #[tool(annotations(read_only_hint = true, open_world_hint = false))]
+    async fn list_datasets(&self) -> Json<DatasetList> {
+        Json(self.datasets.list())
+    }
+
+    /// Count the objects that match any combination of tag conditions.
+    #[tool(annotations(read_only_hint = true, open_world_hint = false))]
+    async fn count_objects(&self, Parameters(request): Parameters<CountRequest>) -> Answer<Count> {
+        self.ask(request, Datasets::count).await
+    }
+
+    /// Split the matching objects by the values of one key, for example all tracks by `surface`.
+    /// Also tells how many lack the key.
+    #[tool(annotations(read_only_hint = true, open_world_hint = false))]
+    async fn split_by_key(&self, Parameters(request): Parameters<BreakdownRequest>) -> Answer<Breakdown> {
+        self.ask(request, Datasets::breakdown).await
+    }
+
+    /// Like `split_by_key`, but for keys that join several items in one value, such as
+    /// `traffic_sign=DE:240,1022-10`. Counts each item on its own.
+    #[tool(annotations(read_only_hint = true, open_world_hint = false))]
+    async fn split_by_item(
+        &self,
+        Parameters(request): Parameters<BreakdownRequest>,
+    ) -> Answer<ItemBreakdown> {
+        self.ask(request, Datasets::items).await
+    }
+
+    /// Cross table of two keys over the matching objects, for example `surface` against
+    /// `smoothness` for all cycleways.
+    #[tool(annotations(read_only_hint = true, open_world_hint = false))]
+    async fn cross_table(&self, Parameters(request): Parameters<MatrixRequest>) -> Answer<Matrix> {
+        self.ask(request, Datasets::matrix).await
+    }
+
+    /// List which keys occur on the matching objects, and how often.
+    #[tool(annotations(read_only_hint = true, open_world_hint = false))]
+    async fn keys_on_objects(&self, Parameters(request): Parameters<KeysRequest>) -> Answer<Keys> {
+        self.ask(request, Datasets::keys).await
+    }
+
+    /// Find keys by a part of their name.
+    #[tool(annotations(read_only_hint = true, open_world_hint = false))]
+    async fn search_keys(&self, Parameters(request): Parameters<SearchKeysRequest>) -> Answer<KeyList> {
+        self.ask(request, Datasets::search_keys).await
+    }
+
+    /// Find values by a part of their text, in one key or in all keys.
+    #[tool(annotations(read_only_hint = true, open_world_hint = false))]
+    async fn search_values(&self, Parameters(request): Parameters<SearchValuesRequest>) -> Answer<TagList> {
+        self.ask(request, Datasets::search_values).await
+    }
+}
+
+#[tool_handler(
+    name = "tagfacets",
+    instructions = "Exact counts of OpenStreetMap objects for any combination of tags. Start with \
+        list_datasets for the dataset ids. Conditions are texts like `highway=track` or `!surface`; the \
+        schema of `filter` lists all forms. Data from OpenStreetMap contributors, ODbL."
+)]
+impl ServerHandler for Tools {}
+
+/// The MCP endpoint for the HTTP server. `hosts` are allowed in addition to local names.
+pub fn http_service(
+    datasets: Arc<Datasets>,
+    hosts: Vec<String>,
+) -> StreamableHttpService<Tools, LocalSessionManager> {
+    let mut config = StreamableHttpServerConfig::default();
+    // Every request stands on its own, so there is no session to keep.
+    config.legacy_session_mode = false;
+    config.json_response = true;
+    config.allowed_hosts.extend(hosts);
+    StreamableHttpService::new(move || Ok(Tools { datasets: datasets.clone() }), Arc::default(), config)
+}
+
+/// Speak MCP over standard input and output until the client disconnects.
+pub async fn serve_stdio(datasets: Arc<Datasets>) -> Result<()> {
+    Tools { datasets }.serve(rmcp::transport::stdio()).await?.waiting().await?;
+    Ok(())
+}

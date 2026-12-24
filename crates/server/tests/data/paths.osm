@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<osm version="0.6" generator="handmade">
+  <node id="1" version="1" lat="52.5" lon="13.4"/>
+  <node id="2" version="1" lat="52.6" lon="13.4"><tag k="barrier" v="gate"/></node>
+  <node id="3" version="1" lat="52.7" lon="13.4"><tag k="amenity" v="bench"/><tag k="material" v="wood"/></node>
+  <way id="1" version="1"><nd ref="1"/><nd ref="2"/><tag k="highway" v="track"/><tag k="surface" v="gravel"/><tag k="tracktype" v="grade2"/></way>
+  <way id="2" version="1"><nd ref="1"/><nd ref="3"/><tag k="highway" v="track"/><tag k="surface" v="gravel"/></way>
+  <way id="3" version="1"><nd ref="2"/><nd ref="3"/><tag k="highway" v="track"/></way>
+  <way id="4" version="1"><nd ref="3"/><nd ref="1"/><tag k="highway" v="cycleway"/><tag k="surface" v="asphalt"/><tag k="traffic_sign" v="DE:240,1022-10"/></way>
+  <way id="5" version="1"><nd ref="3"/><nd ref="2"/><tag k="highway" v="path"/><tag k="traffic_sign" v="DE:239;DE:1022-10"/></way>
+  <relation id="1" version="1"><member type="way" ref="4" role=""/><tag k="type" v="route"/><tag k="route" v="bicycle"/></relation>
+</osm>

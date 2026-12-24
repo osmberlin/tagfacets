@@ -83,11 +83,7 @@ pub struct PerType {
 impl PerType {
     /// Build from a function of the type.
     pub fn from_fn(mut f: impl FnMut(ObjectType) -> u64) -> Self {
-        Self {
-            node: f(ObjectType::Node),
-            way: f(ObjectType::Way),
-            relation: f(ObjectType::Relation),
-        }
+        Self { node: f(ObjectType::Node), way: f(ObjectType::Way), relation: f(ObjectType::Relation) }
     }
 
     /// The number for `object_type`.
@@ -157,9 +153,7 @@ pub(crate) fn write(
         out.write_all(section)?;
         out.write_all(&[0; 8][..section.len().next_multiple_of(8) - section.len()])?;
     }
-    out.into_inner()
-        .map_err(io::IntoInnerError::into_error)?
-        .sync_all()?;
+    out.into_inner().map_err(io::IntoInnerError::into_error)?.sync_all()?;
     std::fs::rename(&partial, path).with_context(|| format!("writing {}", path.display()))
 }
 
@@ -186,21 +180,15 @@ impl Index {
         let file = File::open(path).with_context(|| format!("opening {}", path.display()))?;
         // SAFETY: Index files are never changed in place: `write` creates a new file and renames
         // it over the old one, which leaves existing mappings untouched.
-        let map =
-            unsafe { Mmap::map(&file) }.with_context(|| format!("mapping {}", path.display()))?;
+        let map = unsafe { Mmap::map(&file) }.with_context(|| format!("mapping {}", path.display()))?;
         Self::from_map(map).with_context(|| format!("{} is not a usable index", path.display()))
     }
 
     fn from_map(map: Mmap) -> Result<Self> {
-        ensure!(
-            map.len() >= HEADER_LEN && map[..8] == MAGIC,
-            "this is not a tagfacets index file"
-        );
+        ensure!(map.len() >= HEADER_LEN && map[..8] == MAGIC, "this is not a tagfacets index file");
         let version = u32::from_le_bytes(map[8..12].try_into()?);
         if version != FORMAT_VERSION {
-            bail!(
-                "format version {version}, but this program reads {FORMAT_VERSION}: rebuild the index"
-            );
+            bail!("format version {version}, but this program reads {FORMAT_VERSION}: rebuild the index");
         }
         let mut sections = std::array::from_fn(|_| 0..0);
         for (i, section) in sections.iter_mut().enumerate() {
@@ -212,20 +200,10 @@ impl Index {
             ensure!(start.is_multiple_of(8), "section {i} is not aligned");
         }
         let meta = serde_json::from_slice(&map[sections[Section::Meta as usize].clone()])?;
-        let mut index = Self {
-            map,
-            sections,
-            meta,
-            keys_by_count: Vec::new(),
-        };
+        let mut index = Self { map, sections, meta, keys_by_count: Vec::new() };
         index.check_lengths()?;
         // `KeysByName` breaks ties, so that equally frequent keys come in alphabetical order.
-        let mut keys: Vec<KeyId> = index
-            .numbers(Section::KeysByName)
-            .iter()
-            .copied()
-            .map(KeyId)
-            .collect();
+        let mut keys: Vec<KeyId> = index.numbers(Section::KeysByName).iter().copied().map(KeyId).collect();
         keys.sort_by_key(|&key| std::cmp::Reverse(index.key_count(key)));
         index.keys_by_count = keys;
         Ok(index)
@@ -245,10 +223,7 @@ impl Index {
             (S::ValuesByName, values),
             (S::ValueListOffsets, values + 4),
         ] {
-            ensure!(
-                len(section) == expected && expected % 4 == 0,
-                "{section:?} has the wrong length"
-            );
+            ensure!(len(section) == expected && expected % 4 == 0, "{section:?} has the wrong length");
         }
         ensure!(
             self.numbers(S::KeyValues).last().map(|&n| n as usize * 4) == Some(values),
@@ -269,9 +244,7 @@ impl Index {
     fn entry(&self, data: Section, offsets: Section, i: u32) -> &[u8] {
         let offsets = self.numbers(offsets);
         let i = i as usize;
-        self.bytes(data)
-            .get(offsets[i] as usize..offsets[i + 1] as usize)
-            .unwrap_or_default()
+        self.bytes(data).get(offsets[i] as usize..offsets[i + 1] as usize).unwrap_or_default()
     }
 
     /// What this dataset is.
@@ -317,9 +290,7 @@ impl Index {
     #[must_use]
     pub fn find_key(&self, name: &str) -> Option<KeyId> {
         let by_name = self.numbers(Section::KeysByName);
-        let at = by_name
-            .binary_search_by(|&id| self.key_name(KeyId(id)).cmp(name))
-            .ok()?;
+        let at = by_name.binary_search_by(|&id| self.key_name(KeyId(id)).cmp(name)).ok()?;
         Some(KeyId(by_name[at]))
     }
 
@@ -327,19 +298,15 @@ impl Index {
     #[must_use]
     pub fn find_value(&self, key: KeyId, name: &str) -> Option<ValueId> {
         let ValueIds(range) = self.values(key);
-        let by_name =
-            &self.numbers(Section::ValuesByName)[range.start as usize..range.end as usize];
-        let at = by_name
-            .binary_search_by(|&id| self.value_name(ValueId(id)).cmp(name))
-            .ok()?;
+        let by_name = &self.numbers(Section::ValuesByName)[range.start as usize..range.end as usize];
+        let at = by_name.binary_search_by(|&id| self.value_name(ValueId(id)).cmp(name)).ok()?;
         Some(ValueId(by_name[at]))
     }
 
     /// Name of a key.
     #[must_use]
     pub fn key_name(&self, key: KeyId) -> &str {
-        str::from_utf8(self.entry(Section::KeyNames, Section::KeyNameOffsets, key.0))
-            .unwrap_or_default()
+        str::from_utf8(self.entry(Section::KeyNames, Section::KeyNameOffsets, key.0)).unwrap_or_default()
     }
 
     /// Text of a value.

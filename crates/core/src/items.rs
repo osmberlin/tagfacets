@@ -21,9 +21,7 @@ pub fn split(value: &str) -> Vec<&str> {
 
 fn strip_country(item: &str) -> &str {
     match item.as_bytes() {
-        [a, b, b':', ..] if a.is_ascii_uppercase() && b.is_ascii_uppercase() => {
-            item[3..].trim_start()
-        }
+        [a, b, b':', ..] if a.is_ascii_uppercase() && b.is_ascii_uppercase() => item[3..].trim_start(),
         _ => item,
     }
 }
@@ -39,9 +37,7 @@ impl ItemFinder {
     /// Prepare to look for `item`.
     #[must_use]
     pub fn new(item: &str) -> Self {
-        Self {
-            needle: item.to_lowercase(),
-        }
+        Self { needle: item.to_lowercase() }
     }
 
     /// Whether `value` contains the item.
@@ -62,10 +58,7 @@ impl ItemFinder {
 /// Lowercase without an allocation when nothing changes.
 #[must_use]
 pub fn lower(text: &str) -> Cow<'_, str> {
-    if text
-        .bytes()
-        .all(|b| b.is_ascii() && !b.is_ascii_uppercase())
-    {
+    if text.bytes().all(|b| b.is_ascii() && !b.is_ascii_uppercase()) {
         Cow::Borrowed(text)
     } else {
         Cow::Owned(text.to_lowercase())
@@ -89,12 +82,7 @@ mod tests {
     #[test]
     fn finds_whole_items_only() {
         let sign = ItemFinder::new("1022-10");
-        for value in [
-            "1022-10",
-            "DE:240,1022-10",
-            "DE:240;DE:1022-10[x]",
-            "DE:239, 1022-10;250",
-        ] {
+        for value in ["1022-10", "DE:240,1022-10", "DE:240;DE:1022-10[x]", "DE:239, 1022-10;250"] {
             assert!(sign.is_in(value), "{value}");
         }
         for value in ["1022-101", "11022-10", "DE:1022-10.1", "1022-10-2", ""] {
