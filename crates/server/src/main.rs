@@ -6,11 +6,11 @@ mod service;
 mod wiki;
 
 use std::net::SocketAddr;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Instant;
 
-use anyhow::Result;
+use anyhow::{Result, ensure};
 use clap::{Args, Parser, Subcommand};
 use service::Datasets;
 use tagfacets_core::query::{self, Page};
@@ -31,9 +31,14 @@ enum Command {
         pbf: PathBuf,
         /// The index file to write.
         out: PathBuf,
-        /// Name of the region. Default: the file name of the PBF up to the first `-` or `.`.
+        /// Name of the region. Default: the file name of the PBF without its ending, `-latest` or date.
         #[arg(long)]
         region: Option<String>,
+    },
+    /// Read a whole index file and check that it is not damaged, for example after copying it.
+    Verify {
+        /// The index file.
+        index: PathBuf,
     },
     /// Serve the HTTP API, the MCP endpoint and the web app.
     Serve {
@@ -89,12 +94,10 @@ struct Query {
 fn main() -> Result<()> {
     match Cli::parse().command {
         Command::Build { pbf, out, region } => {
-            let region = region.unwrap_or_else(|| {
-                let name = pbf.file_name().unwrap_or_default().to_string_lossy();
-                name.split(['-', '.']).next().unwrap_or_default().to_owned()
-            });
+            let region = region.unwrap_or_else(|| region_of(&pbf));
             build::build(&pbf, &out, &region, |line| eprintln!("{line}"))?;
         }
+        Command::Verify { index } => Index::open(&index)?.verify()?,
         Command::Serve { data, app, listen, hosts } => {
             let datasets = Arc::new(Datasets::open(&data)?);
             block_on(http::serve(datasets, app, listen, hosts))?;
@@ -105,11 +108,24 @@ fn main() -> Result<()> {
     Ok(())
 }
 
+/// `baden-wuerttemberg-latest.osm.pbf` → `baden-wuerttemberg`
+fn region_of(pbf: &Path) -> String {
+    let name = pbf.file_name().unwrap_or_default().to_string_lossy();
+    let name = name.split('.').next().unwrap_or_default();
+    let is_version = |end: &str| end == "latest" || end.bytes().all(|b| b.is_ascii_digit());
+    match name.rsplit_once('-') {
+        Some((region, end)) if is_version(end) => region.to_owned(),
+        _ => name.to_owned(),
+    }
+}
+
 fn block_on(task: impl Future<Output = Result<()>>) -> Result<()> {
     tokio::runtime::Builder::new_multi_thread().enable_all().build()?.block_on(task)
 }
 
 fn run_query(q: &Query) -> Result<()> {
+    ensure!(q.by.len() <= 2, "a cross table has two keys, but `--by` is there {} times", q.by.len());
+    ensure!(!q.items || q.by.len() == 1, "`--items` works with one `--by`");
     let index = Index::open(&q.index)?;
     let started = Instant::now();
     let selection = query::select(&index, &q.types, &q.filters);
@@ -124,4 +140,21 @@ fn run_query(q: &Query) -> Result<()> {
     eprintln!("{:.2} ms", started.elapsed().as_secs_f64() * 1000.0);
     println!("{}", serde_json::to_string_pretty(&answer)?);
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn names_the_region_after_the_file() {
+        for (file, region) in [
+            ("data/berlin-latest.osm.pbf", "berlin"),
+            ("baden-wuerttemberg-latest.osm.pbf", "baden-wuerttemberg"),
+            ("germany-261224.osm.pbf", "germany"),
+            ("ile-de-france.pbf", "ile-de-france"),
+        ] {
+            assert_eq!(region_of(Path::new(file)), region);
+        }
+    }
 }

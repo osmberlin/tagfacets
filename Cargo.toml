@@ -31,6 +31,8 @@ module_name_repetitions = "allow"
 lto = "thin"
 codegen-units = 4
 debug = 1
+# A wrong count is worse than a failed query. Costs next to nothing.
+overflow-checks = true
 
 [profile.dev]
 opt-level = 1

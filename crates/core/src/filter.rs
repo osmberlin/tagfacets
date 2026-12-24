@@ -7,7 +7,7 @@
 //! | `surface=gravel\|dirt` | value is one of these |
 //! | `surface!=gravel\|dirt` | has the key, value is none of these |
 //! | `name~brücke` | value contains the text, ignoring case |
-//! | `traffic_sign^1022-10` | value contains this as a whole item, ignoring case |
+//! | `traffic_sign^1022-10` | value lists this item, see [`crate::items`] |
 //!
 //! A backslash makes the next character literal, for example `ref=A\|B`.
 
@@ -29,7 +29,7 @@ pub enum Matcher {
     NotIn(Vec<String>),
     /// The value contains this text, ignoring case.
     Contains(String),
-    /// The value contains this text as a whole item, see [`crate::items::ItemFinder`].
+    /// The value lists this item, ignoring case, see [`crate::items::ItemFinder`].
     HasItem(String),
 }
 
@@ -66,10 +66,11 @@ impl schemars::JsonSchema for Filter {
     fn json_schema(_: &mut schemars::SchemaGenerator) -> schemars::Schema {
         schemars::json_schema!({
             "type": "string",
-            "description": "One condition on one key. `surface`: has the key. `!surface`: lacks the key. \
+            "description": "One condition on one key. `surface`: has the key. `!surface`: lacks the key \
+                (objects without any tag never count). \
                 `surface=gravel|dirt`: value is one of these. `surface!=gravel|dirt`: has the key with another \
                 value. `name~bridge`: value contains the text, ignoring case. `traffic_sign^1022-10`: value \
-                contains this as a whole item, as in `DE:240,1022-10`. A backslash makes the next character \
+                lists this item, as `DE:240,1022-10` does; same rule as `split_by_item`. A backslash makes the next character \
                 literal.",
             "examples": ["highway=track", "!surface", "surface=gravel|dirt", "traffic_sign^1022-10"]
         })

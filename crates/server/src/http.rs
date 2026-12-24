@@ -13,6 +13,7 @@ use axum::routing::{get, get_service};
 use axum::{Json, Router};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
+use tokio::signal::unix::{SignalKind, signal};
 use tower_http::compression::CompressionLayer;
 use tower_http::cors::CorsLayer;
 use tower_http::services::{ServeDir, ServeFile};
@@ -20,7 +21,7 @@ use tower_http::services::{ServeDir, ServeFile};
 use crate::mcp;
 use crate::service::{Datasets, Error};
 
-/// Serve until Ctrl-C.
+/// Serve until Ctrl-C or, as containers and service managers do it, SIGTERM.
 pub async fn serve(
     datasets: Arc<Datasets>,
     app: Option<PathBuf>,
@@ -35,9 +36,18 @@ pub async fn serve(
 }
 
 async fn shutdown() {
-    if let Err(error) = tokio::signal::ctrl_c().await {
-        eprintln!("cannot listen for Ctrl-C: {error}");
-        std::future::pending::<()>().await;
+    let stop = async |kind| match signal(kind) {
+        Ok(mut signal) => {
+            signal.recv().await;
+        }
+        Err(error) => {
+            eprintln!("cannot listen for signals: {error}");
+            std::future::pending::<()>().await;
+        }
+    };
+    tokio::select! {
+        () = stop(SignalKind::interrupt()) => {}
+        () = stop(SignalKind::terminate()) => {}
     }
 }
 
@@ -52,7 +62,7 @@ fn router(datasets: Arc<Datasets>, app: Option<&Path>, hosts: Vec<String>) -> Ro
         .route("/keys", question(Datasets::keys))
         .route("/search", question(Datasets::search))
         .route("/docs", question(Datasets::docs))
-        .fallback(async || problem(StatusCode::NOT_FOUND, "there is no such endpoint, see docs/api.md"))
+        .fallback(async || problem(StatusCode::NOT_FOUND, "there is no such endpoint"))
         .with_state(datasets.clone())
         // The data is public and read-only, so any website may use it.
         .layer(CorsLayer::permissive());
@@ -72,17 +82,18 @@ where
     A: Serialize + Send + 'static,
 {
     get(async move |State(datasets): State<Arc<Datasets>>, Params(request): Params<R>| {
-        // Counting is pure computation and must not block the threads that serve connections.
-        let answer = tokio::task::spawn_blocking(move || answer(&datasets, &request)).await;
-        match answer {
-            Ok(Ok(answer)) => {
+        match datasets.ask(request, answer).await {
+            Ok(answer) => {
                 let cache = (header::CACHE_CONTROL, HeaderValue::from_static("public, max-age=300"));
                 ([cache], Json(answer)).into_response()
             }
-            Ok(Err(error @ Error::UnknownDataset(_))) => problem(StatusCode::NOT_FOUND, &error.to_string()),
             Err(error) => {
-                eprintln!("a query crashed: {error}");
-                problem(StatusCode::INTERNAL_SERVER_ERROR, "the query failed")
+                let status = match error {
+                    Error::UnknownDataset(_) => StatusCode::NOT_FOUND,
+                    Error::TooMuch(_) => StatusCode::BAD_REQUEST,
+                    Error::Crashed => StatusCode::INTERNAL_SERVER_ERROR,
+                };
+                problem(status, &error.to_string())
             }
         }
     })
@@ -189,12 +200,39 @@ mod tests {
             ("/count?dataset=paths&filters=highway", StatusCode::BAD_REQUEST, "unknown field `filters`"),
             ("/count?dataset=paths&filter=%3Dx", StatusCode::BAD_REQUEST, "the key is empty"),
             ("/count?dataset=paths&type=area", StatusCode::BAD_REQUEST, "unknown variant `area`"),
+            ("/keys?dataset=paths&limit=1001", StatusCode::BAD_REQUEST, "`limit` is 1001"),
+            ("/items?dataset=paths&key=a&limit=1001", StatusCode::BAD_REQUEST, "`limit` is 1001"),
+            ("/matrix?dataset=paths&row_key=a&column_key=b&rows=51", StatusCode::BAD_REQUEST, "`rows` is 51"),
+            ("/matrix?dataset=paths&row_key=a&column_key=b&columns=51", StatusCode::BAD_REQUEST, "`columns`"),
+            (
+                &format!("/count?dataset=paths{}", "&filter=a".repeat(21)),
+                StatusCode::BAD_REQUEST,
+                "`filters`",
+            ),
             ("/nope", StatusCode::NOT_FOUND, "no such endpoint"),
         ] {
             let (got, body) = api(path).await;
             assert_eq!(got, status, "{path}");
             assert!(body["error"].as_str().unwrap().contains(text), "{path}: {body}");
         }
+    }
+
+    #[tokio::test]
+    async fn names_unknown_keys() {
+        let (_, split) = api("/breakdown?dataset=paths&filter=hihgway&filter=highway&key=surfcae").await;
+        assert_eq!(split["unknown_keys"], json!(["hihgway", "surfcae"]));
+        let (_, split) = api("/breakdown?dataset=paths&filter=highway&key=surface").await;
+        assert_eq!(split.get("unknown_keys"), None);
+    }
+
+    #[test]
+    fn skips_unusable_files() {
+        let folder = tempfile::tempdir().unwrap();
+        std::fs::write(folder.path().join("old.tagfacets"), "TAGFACET").unwrap();
+        assert!(Datasets::open(folder.path()).is_err(), "nothing usable");
+        let pbf = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/paths.osm.pbf");
+        tagfacets_core::build::build(&pbf, &folder.path().join("paths.tagfacets"), "paths", |_| {}).unwrap();
+        assert_eq!(Datasets::open(folder.path()).unwrap().list().datasets.len(), 1);
     }
 
     async fn mcp(method: &str, params: Value) -> Value {

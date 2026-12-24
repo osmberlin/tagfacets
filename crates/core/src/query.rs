@@ -1,5 +1,6 @@
 //! Questions to an index. All answers are exact counts of objects.
 
+use std::borrow::Cow;
 use std::cmp::Reverse;
 
 use rayon::prelude::*;
@@ -78,7 +79,7 @@ pub struct ItemBreakdown {
     pub total: u64,
     /// Selected objects without the key.
     pub missing: u64,
-    /// Different items among the selected objects.
+    /// Different items among the selected objects, ignoring case.
     pub distinct: u64,
     /// The most frequent items. An object counts once for each of its items, so the counts can add
     /// up to more than `total`.
@@ -173,6 +174,9 @@ pub fn select<'a>(index: &'a Index, types: &[ObjectType], filters: &[Filter]) ->
         filters.iter().map(|f| (f, index.find_key(&f.key))).collect();
     filters.sort_by_key(|(filter, key)| cost(index, &filter.matcher, *key));
     for (filter, key) in filters {
+        if selected.is_empty() {
+            break;
+        }
         selected = apply(index, selected, &filter.matcher, key);
     }
     Selection { index, total: runs::total(&selected), runs: selected }
@@ -201,9 +205,8 @@ fn apply(index: &Index, selected: Vec<Run>, matcher: &Matcher, key: Option<KeyId
         Matcher::In(values) => with_any(index, &selected, &find(values)),
         Matcher::NotIn(values) => {
             let with_key = runs::intersect(&selected, index.key_runs(key));
-            find(values)
-                .into_iter()
-                .fold(with_key, |rest, value| runs::subtract(&rest, index.value_runs(value)))
+            let excluded = find(values).into_iter().flat_map(|value| index.value_runs(value)).collect();
+            runs::subtract(&with_key, runs::union(excluded).into_iter())
         }
         Matcher::Contains(text) => {
             let needle = items::lower(text);
@@ -280,15 +283,22 @@ impl Selection<'_> {
     #[must_use]
     pub fn item_breakdown(&self, key: &str, limit: usize) -> ItemBreakdown {
         let key = self.index.find_key(key);
-        let mut by_item: FxHashMap<&str, u64> = FxHashMap::default();
+        let mut spellings: FxHashMap<&str, u64> = FxHashMap::default();
         for (value, count) in key.map(|key| self.value_counts(key, "")).unwrap_or_default() {
             // Every object has one value per key, so adding up over values counts no object twice.
             for item in items::split(self.index.value_name(value)) {
-                *by_item.entry(item).or_default() += count;
+                *spellings.entry(item).or_default() += count;
             }
         }
+        let mut spellings: Vec<(&str, u64)> = spellings.into_iter().collect();
+        spellings.sort_unstable_by_key(|&(item, n)| (Reverse(n), item));
+        // Spellings that only differ in case are one item, shown in its most frequent spelling.
+        let mut by_item: FxHashMap<Cow<str>, (&str, u64)> = FxHashMap::default();
+        for (item, count) in spellings {
+            by_item.entry(items::lower(item)).or_insert((item, 0)).1 += count;
+        }
         let distinct = by_item.len() as u64;
-        let mut items: Vec<(&str, u64)> = by_item.into_iter().collect();
+        let mut items: Vec<(&str, u64)> = by_item.into_values().collect();
         items.sort_unstable_by_key(|&(item, n)| (Reverse(n), item));
         items.truncate(limit);
         ItemBreakdown {

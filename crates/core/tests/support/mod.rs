@@ -92,14 +92,48 @@ fn blob(kind: &str, data: &[u8], out: &mut impl Write) {
     out.write_all(&blob).unwrap();
 }
 
-/// Write a PBF file whose blocks hold the given objects. Coordinates and ids are all dummies.
-pub fn write_pbf<'a>(path: &Path, timestamp: u64, blocks: impl Iterator<Item = &'a [Object]>) {
-    let mut out = std::io::BufWriter::new(std::fs::File::create(path).unwrap());
+fn header(timestamp: u64, out: &mut impl Write) {
     let mut header = Vec::new();
     field(4, b"OsmSchema-V0.6", &mut header);
     varint(32 << 3, &mut header);
     varint(timestamp, &mut header);
-    blob("OSMHeader", &header, &mut out);
+    blob("OSMHeader", &header, out);
+}
+
+fn way_or_relation(kind: ObjectType, tags: &[(u64, u64)]) -> Vec<u8> {
+    let mut element = Vec::new();
+    varint(1 << 3, &mut element);
+    varint(1, &mut element);
+    field(2, &packed(tags.iter().map(|t| t.0)), &mut element);
+    field(3, &packed(tags.iter().map(|t| t.1)), &mut element);
+    let mut group = Vec::new();
+    field(if kind == ObjectType::Way { 3 } else { 4 }, &element, &mut group);
+    group
+}
+
+fn block<'a>(strings: impl Iterator<Item = &'a [u8]>, groups: &[Vec<u8>], out: &mut impl Write) {
+    let mut table = Vec::new();
+    strings.for_each(|s| field(1, s, &mut table));
+    let mut block = Vec::new();
+    field(1, &table, &mut block);
+    for group in groups {
+        field(2, group, &mut block);
+    }
+    blob("OSMData", &block, out);
+}
+
+/// Write ways whose tags are given as numbers in `strings`, however odd the strings are.
+pub fn write_raw_ways(path: &Path, strings: &[&[u8]], ways: &[&[(u64, u64)]]) {
+    let mut out = std::fs::File::create(path).unwrap();
+    header(1, &mut out);
+    let groups: Vec<_> = ways.iter().map(|tags| way_or_relation(ObjectType::Way, tags)).collect();
+    block(strings.iter().copied(), &groups, &mut out);
+}
+
+/// Write a PBF file whose blocks hold the given objects. Coordinates and ids are all dummies.
+pub fn write_pbf<'a>(path: &Path, timestamp: u64, blocks: impl Iterator<Item = &'a [Object]>) {
+    let mut out = std::io::BufWriter::new(std::fs::File::create(path).unwrap());
+    header(timestamp, &mut out);
 
     for objects in blocks {
         let mut strings: Vec<&str> = vec![""];
@@ -120,14 +154,7 @@ pub fn write_pbf<'a>(path: &Path, timestamp: u64, blocks: impl Iterator<Item = &
                 dense.extend(tags.iter().flat_map(|&(k, v)| [k, v]).chain([0]));
                 continue;
             }
-            let mut element = Vec::new();
-            varint(1 << 3, &mut element);
-            varint(1, &mut element);
-            field(2, &packed(tags.iter().map(|t| t.0)), &mut element);
-            field(3, &packed(tags.iter().map(|t| t.1)), &mut element);
-            let mut group = Vec::new();
-            field(if object.kind == ObjectType::Way { 3 } else { 4 }, &element, &mut group);
-            groups.push(group);
+            groups.push(way_or_relation(object.kind, &tags));
         }
         let mut dense_nodes = Vec::new();
         for coordinate in [1, 8, 9] {
@@ -138,15 +165,6 @@ pub fn write_pbf<'a>(path: &Path, timestamp: u64, blocks: impl Iterator<Item = &
         field(2, &dense_nodes, &mut group);
         groups.push(group);
 
-        let mut table = Vec::new();
-        for s in &strings {
-            field(1, s.as_bytes(), &mut table);
-        }
-        let mut block = Vec::new();
-        field(1, &table, &mut block);
-        for g in &groups {
-            field(2, g, &mut block);
-        }
-        blob("OSMData", &block, &mut out);
+        block(strings.iter().map(|s| s.as_bytes()), &groups, &mut out);
     }
 }

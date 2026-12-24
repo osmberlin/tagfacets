@@ -1,7 +1,7 @@
 //! The index file: layout and read access.
 //!
-//! The file starts with a fixed header (magic, format version, section table) followed by the
-//! sections, each aligned to 8 bytes. All numbers are little-endian. It is memory-mapped, so opening
+//! The file starts with a fixed header (magic, format version, checksum, section table) followed by
+//! the sections, each aligned to 8 bytes. All numbers are little-endian. It is memory-mapped, so opening
 //! is instant and the operating system keeps only the parts in memory that queries touch.
 //!
 //! The values of a key have consecutive numbers, most frequent first, so queries for the top N can
@@ -24,8 +24,10 @@ compile_error!("the index file is read in place and needs a little-endian machin
 
 const MAGIC: [u8; 8] = *b"TAGFACET";
 /// Raised whenever the layout changes. Old files must be rebuilt.
-pub const FORMAT_VERSION: u32 = 1;
-const HEADER_LEN: usize = 16 + Section::COUNT * 16;
+pub const FORMAT_VERSION: u32 = 2;
+/// The checksum covers everything from here on: the section table and the sections.
+const CHECKED_FROM: usize = 24;
+const HEADER_LEN: usize = CHECKED_FROM + Section::COUNT * 16;
 
 /// The parts of the file, in file order.
 #[derive(Clone, Copy, Debug)]
@@ -140,18 +142,28 @@ pub(crate) fn write(
     let mut out = io::BufWriter::new(
         File::create(&partial).with_context(|| format!("creating {}", partial.display()))?,
     );
+    let mut table = Vec::new();
+    let mut offset = HEADER_LEN;
+    for section in sections {
+        table.extend_from_slice(&(offset as u64).to_le_bytes());
+        table.extend_from_slice(&(section.len() as u64).to_le_bytes());
+        offset += section.len().next_multiple_of(8);
+    }
+    let padding = |section: &[u8]| &[0; 8][..section.len().next_multiple_of(8) - section.len()];
+    let mut checksum = crc32fast::Hasher::new();
+    checksum.update(&table);
+    for section in sections {
+        checksum.update(section);
+        checksum.update(padding(section));
+    }
     out.write_all(&MAGIC)?;
     out.write_all(&FORMAT_VERSION.to_le_bytes())?;
     out.write_all(&(Section::COUNT as u32).to_le_bytes())?;
-    let mut offset = HEADER_LEN;
-    for section in sections {
-        out.write_all(&(offset as u64).to_le_bytes())?;
-        out.write_all(&(section.len() as u64).to_le_bytes())?;
-        offset += section.len().next_multiple_of(8);
-    }
+    out.write_all(&u64::from(checksum.finalize()).to_le_bytes())?;
+    out.write_all(&table)?;
     for section in sections {
         out.write_all(section)?;
-        out.write_all(&[0; 8][..section.len().next_multiple_of(8) - section.len()])?;
+        out.write_all(padding(section))?;
     }
     out.into_inner().map_err(io::IntoInnerError::into_error)?.sync_all()?;
     std::fs::rename(&partial, path).with_context(|| format!("writing {}", path.display()))
@@ -175,7 +187,8 @@ pub struct Index {
 }
 
 impl Index {
-    /// Open an index file and check its structure.
+    /// Open an index file. Checks the parts that every query relies on, but does not read the whole
+    /// file. To find damage anywhere in it, call [`Index::verify`].
     pub fn open(path: &Path) -> Result<Self> {
         let file = File::open(path).with_context(|| format!("opening {}", path.display()))?;
         // SAFETY: Index files are never changed in place: `write` creates a new file and renames
@@ -192,7 +205,7 @@ impl Index {
         }
         let mut sections = std::array::from_fn(|_| 0..0);
         for (i, section) in sections.iter_mut().enumerate() {
-            let at = 16 + i * 16;
+            let at = CHECKED_FROM + i * 16;
             let start = usize::try_from(u64::from_le_bytes(map[at..at + 8].try_into()?))?;
             let len = usize::try_from(u64::from_le_bytes(map[at + 8..at + 16].try_into()?))?;
             let end = start.checked_add(len).filter(|&end| end <= map.len());
@@ -201,7 +214,7 @@ impl Index {
         }
         let meta = serde_json::from_slice(&map[sections[Section::Meta as usize].clone()])?;
         let mut index = Self { map, sections, meta, keys_by_count: Vec::new() };
-        index.check_lengths()?;
+        index.check_structure()?;
         // `KeysByName` breaks ties, so that equally frequent keys come in alphabetical order.
         let mut keys: Vec<KeyId> = index.numbers(Section::KeysByName).iter().copied().map(KeyId).collect();
         keys.sort_by_key(|&key| std::cmp::Reverse(index.key_count(key)));
@@ -209,7 +222,15 @@ impl Index {
         Ok(index)
     }
 
-    fn check_lengths(&self) -> Result<()> {
+    /// Read the whole file and compare it with its checksum.
+    pub fn verify(&self) -> Result<()> {
+        let stored = u64::from_le_bytes(self.map[16..CHECKED_FROM].try_into()?);
+        let actual = u64::from(crc32fast::hash(&self.map[CHECKED_FROM..]));
+        ensure!(stored == actual, "the checksum does not match, the file is damaged");
+        Ok(())
+    }
+
+    fn check_structure(&self) -> Result<()> {
         use Section as S;
         let len = |section| self.sections[section as usize].len();
         let keys = len(S::KeyCounts);
@@ -225,6 +246,11 @@ impl Index {
         ] {
             ensure!(len(section) == expected && expected % 4 == 0, "{section:?} has the wrong length");
         }
+        ensure!(
+            self.numbers(S::KeysByName).iter().all(|&key| (key as usize) < keys / 4),
+            "an entry points to a missing key"
+        );
+        ensure!(self.numbers(S::KeyValues).is_sorted(), "the values of the keys overlap");
         ensure!(
             self.numbers(S::KeyValues).last().map(|&n| n as usize * 4) == Some(values),
             "values do not add up"
@@ -251,12 +277,6 @@ impl Index {
     #[must_use]
     pub fn meta(&self) -> &Meta {
         &self.meta
-    }
-
-    /// Size of the file in bytes.
-    #[must_use]
-    pub fn file_size(&self) -> u64 {
-        self.map.len() as u64
     }
 
     /// Positions of all tagged objects of a type.
@@ -344,26 +364,6 @@ impl Index {
 /// The consecutive value ids of one key.
 #[derive(Clone, Debug)]
 pub struct ValueIds(Range<u32>);
-
-impl ValueIds {
-    /// Number of values.
-    #[must_use]
-    pub fn len(&self) -> usize {
-        self.0.len()
-    }
-
-    /// Whether the key has no values.
-    #[must_use]
-    pub fn is_empty(&self) -> bool {
-        self.0.is_empty()
-    }
-
-    /// The value at `at`, most frequent first.
-    #[must_use]
-    pub fn get(&self, at: usize) -> Option<ValueId> {
-        self.0.clone().nth(at).map(ValueId)
-    }
-}
 
 impl IntoIterator for ValueIds {
     type Item = ValueId;

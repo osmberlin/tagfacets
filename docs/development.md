@@ -40,6 +40,8 @@ Script names in `package.json` follow [.claude/rules/package-json-scripts.md](..
 python scripts/check-against-duckdb.py berlin-latest.osm.pbf data/berlin.tagfacets 200
 ```
 
+- `scripts/check-items.py` asks a running server whether every item of a list has the same count as its filter.
+
 ## Texts
 
 The app speaks English and German: `app/messages/en.json` and `de.json` have the same keys. Tag names, object types in the API and wiki statuses stay in English.

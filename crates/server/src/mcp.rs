@@ -10,7 +10,7 @@ use rmcp::{ServerHandler, ServiceExt, tool, tool_handler, tool_router};
 use tagfacets_core::query::{Breakdown, ItemBreakdown, Keys, Matrix};
 
 use crate::service::{
-    BreakdownRequest, Count, CountRequest, DatasetList, Datasets, DocsRequest, Error, ItemsRequest,
+    About, BreakdownRequest, Count, CountRequest, DatasetList, Datasets, DocsRequest, Error, ItemsRequest,
     KeysRequest, MatrixRequest, SearchRequest, TagList,
 };
 use crate::wiki::KeyDocs;
@@ -29,10 +29,11 @@ impl Tools {
         R: Send + 'static,
         A: Send + 'static,
     {
-        let datasets = self.datasets.clone();
-        let answer = tokio::task::spawn_blocking(move || answer(&datasets, &request)).await;
-        let answer = answer.map_err(|error| format!("the query failed: {error}"))?;
-        answer.map(Json).map_err(|error| format!("{error}, see list_datasets"))
+        let answer = self.datasets.clone().ask(request, answer).await;
+        answer.map(Json).map_err(|error| match error {
+            Error::UnknownDataset(_) => format!("{error}, see list_datasets"),
+            _ => error.to_string(),
+        })
     }
 }
 
@@ -46,35 +47,41 @@ impl Tools {
 
     /// Count the objects that match any combination of tag conditions.
     #[tool(annotations(read_only_hint = true, open_world_hint = false))]
-    async fn count_objects(&self, Parameters(request): Parameters<CountRequest>) -> Answer<Count> {
+    async fn count_objects(&self, Parameters(request): Parameters<CountRequest>) -> Answer<About<Count>> {
         self.ask(request, Datasets::count).await
     }
 
     /// Split the matching objects by the values of one key, for example all tracks by `surface`.
     /// Also tells how many lack the key.
     #[tool(annotations(read_only_hint = true, open_world_hint = false))]
-    async fn split_by_key(&self, Parameters(request): Parameters<BreakdownRequest>) -> Answer<Breakdown> {
+    async fn split_by_key(
+        &self,
+        Parameters(request): Parameters<BreakdownRequest>,
+    ) -> Answer<About<Breakdown>> {
         self.ask(request, Datasets::breakdown).await
     }
 
     /// Like `split_by_key`, but for keys that join several items in one value, such as
     /// `traffic_sign=DE:240,1022-10`. Counts each item on its own.
     #[tool(annotations(read_only_hint = true, open_world_hint = false))]
-    async fn split_by_item(&self, Parameters(request): Parameters<ItemsRequest>) -> Answer<ItemBreakdown> {
+    async fn split_by_item(
+        &self,
+        Parameters(request): Parameters<ItemsRequest>,
+    ) -> Answer<About<ItemBreakdown>> {
         self.ask(request, Datasets::items).await
     }
 
     /// Cross table of two keys over the matching objects, for example `surface` against
     /// `smoothness` for all cycleways.
     #[tool(annotations(read_only_hint = true, open_world_hint = false))]
-    async fn cross_table(&self, Parameters(request): Parameters<MatrixRequest>) -> Answer<Matrix> {
+    async fn cross_table(&self, Parameters(request): Parameters<MatrixRequest>) -> Answer<About<Matrix>> {
         self.ask(request, Datasets::matrix).await
     }
 
     /// List which keys occur on the matching objects, and how often. Without `filter` it searches all
     /// keys, for example with `text` set to `cycleway`.
     #[tool(annotations(read_only_hint = true, open_world_hint = false))]
-    async fn keys_on_objects(&self, Parameters(request): Parameters<KeysRequest>) -> Answer<Keys> {
+    async fn keys_on_objects(&self, Parameters(request): Parameters<KeysRequest>) -> Answer<About<Keys>> {
         self.ask(request, Datasets::keys).await
     }
 

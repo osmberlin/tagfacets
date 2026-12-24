@@ -4,7 +4,7 @@ mod support;
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use support::{Object, Rng, random_objects, write_pbf};
+use support::{Object, Rng, random_objects, write_pbf, write_raw_ways};
 use tagfacets_core::index::{Index, PerType};
 use tagfacets_core::query::{self, Bucket, Page};
 use tagfacets_core::{Filter, Matcher, ObjectType, build, items};
@@ -119,6 +119,10 @@ fn queries_match_plain_counting() {
         assert_eq!(found.missing, breakdown.missing, "{context} by {key} with {text}");
 
         let by_item = selection.item_breakdown("key1", 100);
+        let signs = || expected.iter().filter_map(|o| o.tags.get("key1"));
+        assert_eq!(by_item.missing, (expected.len() - signs().count()) as u64, "{context}");
+        let distinct: BTreeSet<_> = signs().flat_map(|v| items::split(v)).collect();
+        assert_eq!(by_item.distinct, distinct.len() as u64, "{context}");
         for item in &by_item.items {
             let has =
                 |o: &&&Object| o.tags.get("key1").is_some_and(|v| items::split(v).contains(&&*item.value));
@@ -135,6 +139,7 @@ fn queries_match_plain_counting() {
         let mut all = ranking(expected.iter().flat_map(|o| o.tags.keys()).map(String::as_str), &key_totals);
         found.sort();
         all.sort();
+        assert_eq!(keys.distinct, all.len() as u64, "{context}");
         assert_eq!(found, all, "{context}");
         assert!(keys.keys.is_sorted_by_key(|k| std::cmp::Reverse(k.count)));
 
@@ -197,7 +202,8 @@ fn file_does_not_depend_on_block_layout_or_object_order() {
     let mut objects = random_objects(&mut Rng(5), 3000);
     let (a, _) = index_of(&objects, 3000);
     objects.reverse();
-    let (b, _) = index_of(&objects, 64);
+    // More blocks than the builder reads in one step.
+    let (b, _) = index_of(&objects, 30);
     let read = |dir: &TempDir| std::fs::read(dir.path().join("out.tagfacets")).unwrap();
     assert!(read(&a).eq(&read(&b)), "the files differ");
 }
@@ -232,6 +238,81 @@ fn search_puts_exact_matches_first() {
     assert_eq!(tags("asphalt", 9).into_iter().collect::<BTreeSet<_>>().len(), 5);
     // `surface=fine` is rarer than `surface=asphalt:fine`, but it is the exact match.
     assert_eq!(tags("fine", 1), ["surface=fine"]);
+}
+
+#[test]
+fn an_item_counts_the_same_in_the_list_and_as_a_filter() {
+    let values =
+        ["tennis", "Tennis;soccer", "table_tennis", "TENNIS", "DE:tennis, tennis", "tennis[x]", "soccer"];
+    let objects = values.map(|value| Object::new(ObjectType::Node, &[("sport", value)]));
+    let (_dir, index) = index_of(&objects, 10);
+    let list = query::select(&index, &[], &[]).item_breakdown("sport", 100);
+    assert_eq!(list.items[0].count, 4);
+    assert_eq!(list.distinct, 4);
+    for item in list.items {
+        let filter = Filter { key: "sport".into(), matcher: Matcher::HasItem(item.value.clone()) };
+        assert_eq!(query::select(&index, &[], &[filter]).total(), item.count, "{}", item.value);
+    }
+}
+
+#[test]
+fn finds_the_top_values_of_a_key_with_many_values() {
+    // The overall top values come first in the index. Among the ways, the most frequent ones are the
+    // rarest overall, far behind the first few thousand values.
+    let mut objects = Vec::new();
+    for i in 0..6000 {
+        let copies = if i < 5990 { 3 } else { 2 };
+        let kind = if i < 5990 { ObjectType::Node } else { ObjectType::Way };
+        objects.extend((0..copies).map(|_| Object::new(kind, &[("ref", &format!("{i:04}")), ("a", "b")])));
+    }
+    let (_dir, index) = index_of(&objects, 5000);
+    let ways = query::select(&index, &[ObjectType::Way], &[]);
+    let matrix = ways.matrix("ref", "a", 3, 1);
+    assert_eq!(matrix.rows.iter().map(|r| r.count).collect::<Vec<_>>(), [2, 2, 2, 14, 0]);
+    assert_eq!(matrix.rows[0].bucket, Bucket::Value { value: "5990".into() });
+}
+
+#[test]
+fn reads_careless_string_tables() {
+    let dir = tempfile::tempdir().unwrap();
+    let (pbf, out) = (dir.path().join("in.osm.pbf"), dir.path().join("out.tagfacets"));
+    // `highway` is there twice, and 4 and 5 are different broken texts that read the same.
+    let strings: [&[u8]; 7] = [b"", b"highway", b"track", b"highway", b"x\xff", b"x\xfe", b"note"];
+    write_raw_ways(&pbf, &strings, &[&[(1, 2), (3, 2)], &[(1, 2)], &[(3, 2), (6, 4)], &[(6, 5)]]);
+    build::build(&pbf, &out, "test", |_| {}).unwrap();
+    let index = Index::open(&out).unwrap();
+    let total = |filter: &str| query::select(&index, &[], &[filter.parse().unwrap()]).total();
+    assert_eq!((total("highway=track"), total("!highway")), (3, 1));
+    assert_eq!(query::select(&index, &[], &[]).breakdown("note", all(9)).distinct, 1);
+    assert_eq!(total("note=x\u{fffd}"), 2);
+}
+
+#[test]
+fn does_not_replace_its_input() {
+    let dir = tempfile::tempdir().unwrap();
+    let pbf = dir.path().join("in.osm.pbf");
+    write_pbf(&pbf, TIMESTAMP, random_objects(&mut Rng(1), 9).chunks(9));
+    let before = std::fs::read(&pbf).unwrap();
+    assert!(build::build(&pbf, &pbf, "test", |_| {}).is_err());
+    assert_eq!(std::fs::read(&pbf).unwrap(), before);
+}
+
+#[test]
+fn verify_finds_every_flipped_bit() {
+    let (dir, index) = index_of(&random_objects(&mut Rng(3), 200), 50);
+    index.verify().unwrap();
+    let mut bytes = std::fs::read(dir.path().join("out.tagfacets")).unwrap();
+    let bad = dir.path().join("bad.tagfacets");
+    let mut rng = Rng(8);
+    for _ in 0..500 {
+        let (at, bit) = (rng.below(bytes.len()), 1 << rng.below(8));
+        bytes[at] ^= bit;
+        std::fs::write(&bad, &bytes).unwrap();
+        // The four bytes that hold the number of sections are not used.
+        let sound = Index::open(&bad).and_then(|index| index.verify()).is_ok();
+        assert!(!sound || (12..16).contains(&at), "byte {at}");
+        bytes[at] ^= bit;
+    }
 }
 
 #[test]

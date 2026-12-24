@@ -6,6 +6,7 @@
 //! 3. Sort the objects of each type by their tag lists and collapse equal lists into groups.
 //! 4. Walk the groups in order and write, per tag and per key, the runs of positions.
 
+use std::borrow::Cow;
 use std::path::Path;
 use std::time::Instant;
 
@@ -26,6 +27,9 @@ const BLOBS_PER_STEP: usize = 64;
 
 /// Build the index of `pbf` at `out`. Progress goes to `log`.
 pub fn build(pbf: &Path, out: &Path, region: &str, mut log: impl FnMut(&str)) -> Result<Meta> {
+    if let (Ok(input), Ok(output)) = (pbf.canonicalize(), out.canonicalize()) {
+        ensure!(input != output, "the index would replace its own input {}", pbf.display());
+    }
     let started = Instant::now();
     let mut step = |text: String| log(&format!("{:6.1} s  {text}", started.elapsed().as_secs_f64()));
 
@@ -103,6 +107,12 @@ fn read_pbf(path: &Path) -> Result<Extract> {
             BlobType::OsmHeader => {
                 if let BlobDecode::OsmHeader(header) = blob.decode()? {
                     timestamp = header.osmosis_replication_timestamp();
+                    ensure!(
+                        !header.required_features().iter().any(|f| f == "HistoricalInformation"),
+                        "{} holds the history of objects. Extract one point in time first, for example \
+                         with `osmium time-filter`",
+                        path.display()
+                    );
                 }
             }
             BlobType::OsmData => blobs.push(blob.offset()),
@@ -143,13 +153,14 @@ fn decode(map: &Mmap, offset: ByteOffset) -> Result<PrimitiveBlock> {
 
 /// Collects the tag lists of one PBF block. Each distinct tag asks the interner only once.
 struct BlockReader<'a> {
-    strings: &'a [Vec<u8>],
+    strings: &'a [Cow<'a, str>],
     /// (key, value) in the block's string table → number within the block.
     local: FxHashMap<(u32, u32), u32>,
     /// By number within the block: the tag and how often it occurs.
     distinct: Vec<((u32, u32), u32)>,
     objects: [Objects; 3],
-    keys: Vec<u32>,
+    /// Keys of the current object.
+    keys: Vec<&'a str>,
 }
 
 impl BlockReader<'_> {
@@ -157,11 +168,16 @@ impl BlockReader<'_> {
         self.keys.clear();
         let objects = &mut self.objects[object_type as usize];
         for (key, value) in tags {
-            // OSM allows a key once per object. If a file breaks that, the first one counts.
-            if self.keys.contains(&key) || self.strings.len() <= key.max(value) as usize {
+            let (Some(name), Some(_)) = (self.strings.get(key as usize), self.strings.get(value as usize))
+            else {
+                continue;
+            };
+            // OSM allows a key once per object. If a file breaks that, the first one counts. Compares
+            // text, because a careless writer may list the same string twice.
+            if self.keys.contains(&&**name) {
                 continue;
             }
-            self.keys.push(key);
+            self.keys.push(name);
             let number = *self.local.entry((key, value)).or_insert_with(|| {
                 self.distinct.push(((key, value), 0));
                 self.distinct.len() as u32 - 1
@@ -176,8 +192,10 @@ impl BlockReader<'_> {
 }
 
 fn read_block(block: &PrimitiveBlock, interner: &Interner) -> ([Objects; 3], [u64; 3]) {
+    // Broken UTF-8 becomes text here, so that everything after this compares the same text.
+    let strings: Vec<Cow<str>> = block.raw_stringtable().iter().map(|s| String::from_utf8_lossy(s)).collect();
     let mut reader = BlockReader {
-        strings: block.raw_stringtable(),
+        strings: &strings,
         local: FxHashMap::default(),
         distinct: Vec::new(),
         objects: Default::default(),
@@ -206,7 +224,9 @@ fn read_block(block: &PrimitiveBlock, interner: &Interner) -> ([Objects; 3], [u6
     let BlockReader { strings, distinct, mut objects, .. } = reader;
     let numbers: Vec<u32> = distinct
         .iter()
-        .map(|&((key, value), n)| interner.add(&strings[key as usize], &strings[value as usize], n))
+        .map(|&((key, value), n)| {
+            interner.add(strings[key as usize].as_bytes(), strings[value as usize].as_bytes(), n)
+        })
         .collect();
     for tag in objects.iter_mut().flat_map(|o| &mut o.tags) {
         *tag = numbers[*tag as usize];
@@ -331,7 +351,7 @@ impl Numbering {
 
 impl Table {
     fn add(&mut self, name: &[u8], count: u32) -> Result<()> {
-        self.names.extend_from_slice(String::from_utf8_lossy(name).as_bytes());
+        self.names.extend_from_slice(name);
         self.name_offsets.push(u32::try_from(self.names.len()).context("names take more than 4 GB")?);
         self.counts.push(count);
         Ok(())

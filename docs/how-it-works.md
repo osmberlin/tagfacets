@@ -25,12 +25,14 @@ One file per dataset, a region at one point in time. It is mapped into memory: o
 
 | Part          | Content                                                                |
 | ------------- | ---------------------------------------------------------------------- |
-| header        | magic bytes, format version, where each part starts                    |
+| header        | magic bytes, format version, checksum, where each part starts          |
 | description   | region, time of the data, number of objects                            |
 | keys          | names, counts, order by name, runs of positions, first value           |
 | values        | names, counts, order by name within a key, runs of positions           |
 
 Runs are stored as pairs of gap and length with 1 to 5 bytes per number. Same input, same file: the result does not depend on the number of threads or the order of objects in the PBF.
+
+Opening a file checks only its outline. `tagfacets verify <file>` reads all of it and compares the checksum, for example after a copy.
 
 Limits of one file: 4 billion tagged objects, 4 billion tags per object type, 4 GB each for value names and position lists. Germany uses less than a tenth of each. The whole planet would need wider numbers.
 

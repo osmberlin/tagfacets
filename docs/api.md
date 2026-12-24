@@ -13,9 +13,9 @@ A filter is one condition on one key, written as text. All filters of a request 
 | `surface=gravel\|dirt`    | have one of these values                                        |
 | `surface!=gravel\|dirt`   | have the key, but none of these values                          |
 | `name~brücke`             | have a value that contains the text, ignoring case              |
-| `traffic_sign^1022-10`    | have a value that contains this as a whole item, ignoring case  |
+| `traffic_sign^1022-10`    | have a value that lists this item, ignoring case                |
 
-`traffic_sign^1022-10` finds `DE:240,1022-10`, but not `DE:1022-101`. Items are separated by anything that is not a letter, a digit, `.` or `-`.
+`traffic_sign^1022-10` finds `DE:240,1022-10`, but not `DE:1022-101`. Items are separated by `;`, `,` or `|`, and a country prefix like `DE:` does not count. `/items` uses the same rule, so an item has the same count in both. To find `1022-10[text]` as well, use `traffic_sign~1022-10`.
 
 A backslash makes the next character literal: `ref=A\|B`. More examples: [testdata/filter-syntax.json](../testdata/filter-syntax.json).
 
@@ -23,7 +23,7 @@ A backslash makes the next character literal: `ref=A\|B`. More examples: [testda
 
 ## HTTP
 
-Every endpoint is a `GET` under `/api` and answers with JSON. Lists in the query string repeat the name: `filter=highway&filter=!surface`. Encode `=` inside a filter as `%3D`.
+Every endpoint is a `GET` under `/api` and answers with JSON. Lists in the query string repeat the name: `filter=highway&filter=!surface`. Encode special characters inside a filter: `=` as `%3D`, `+` as `%2B`, `&` as `%26`.
 
 | Endpoint     | Answer                                                          | Parameters besides `dataset`, `filter`, `type` |
 | ------------ | --------------------------------------------------------------- | ----------------------------------------------- |
@@ -38,7 +38,7 @@ Every endpoint is a `GET` under `/api` and answers with JSON. Lists in the query
 
 - `dataset` is required. `type` is `node`, `way` or `relation` and can repeat; without it, all types count.
 - `text` limits the list to entries that contain it. An exact match comes first.
-- `limit` is 20 by default and at most 1000. `rows` and `columns` are 10 by default and at most 50.
+- `limit` is 20 by default and at most 1000. `rows` and `columns` are 10 by default and at most 50. A question can have up to 20 filters.
 
 ```bash
 curl 'http://127.0.0.1:8080/api/breakdown?dataset=berlin&filter=highway%3Dtrack&key=surface&limit=2'
@@ -59,7 +59,7 @@ curl 'http://127.0.0.1:8080/api/breakdown?dataset=berlin&filter=highway%3Dtrack&
 
 `total` = `missing` + all `values` + `other`. In `/items` an object counts once for each of its items, so those counts can add up to more than `total`. In `/matrix`, `cells[row][column]` follows the order of `rows` and `columns`, where the last two buckets are `other` and `missing`.
 
-Errors have the form `{ "error": "…" }` with status 400 (wrong parameters, unknown ones included) or 404 (no such dataset). An unknown key or value is no error: it counts 0 objects.
+Errors have the form `{ "error": "…" }` with status 400 (wrong parameters, unknown ones included) or 404 (no such dataset). An unknown key or value is no error: it counts 0 objects. Keys that no object in the dataset has are listed as `unknown_keys`, because they are usually spelling mistakes.
 
 ## MCP
 

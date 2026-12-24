@@ -6,13 +6,13 @@
 use std::borrow::Cow;
 
 /// Split a value into its items: separators `;`, `,` and `|`, without a country prefix like `DE:`,
-/// without empty or repeated items.
+/// without empty items. Items that only differ in case count as repeated and appear once.
 #[must_use]
 pub fn split(value: &str) -> Vec<&str> {
     let mut items: Vec<&str> = Vec::new();
     for part in value.split([';', ',', '|']) {
         let item = strip_country(part.trim());
-        if !item.is_empty() && !items.contains(&item) {
+        if !item.is_empty() && !items.iter().any(|other| lower(other) == lower(item)) {
             items.push(item);
         }
     }
@@ -26,42 +26,44 @@ fn strip_country(item: &str) -> &str {
     }
 }
 
-/// Finds a text as a whole item inside a value: `1022-10` is in `DE:240,1022-10`, but not in
-/// `DE:1022-101` and not in `DE:1022-10.1`. Ignores case.
+/// Finds values by their items: `1022-10` is in `DE:240,1022-10`, but not in `DE:1022-101`. Ignores
+/// case. Uses [`split`] on both sides, so it finds exactly the values that list the item.
 #[derive(Debug)]
 pub struct ItemFinder {
-    needle: String,
+    wanted: Vec<String>,
 }
 
 impl ItemFinder {
-    /// Prepare to look for `item`.
+    /// Prepare to look for `item`. If it holds several items, a value must have all of them.
     #[must_use]
     pub fn new(item: &str) -> Self {
-        Self { needle: item.to_lowercase() }
+        Self { wanted: split(item).into_iter().map(|item| lower(item).into_owned()).collect() }
     }
 
-    /// Whether `value` contains the item.
+    /// Whether `value` has the item.
     #[must_use]
     pub fn is_in(&self, value: &str) -> bool {
-        if self.needle.is_empty() {
+        // Most values fail this cheap test and need no splitting.
+        let text = lower(value);
+        if self.wanted.is_empty() || !self.wanted.iter().all(|item| text.contains(item)) {
             return false;
         }
-        let value = lower(value);
-        let joins = |c: char| c.is_alphanumeric() || c == '.' || c == '-';
-        value.match_indices(&self.needle).any(|(at, found)| {
-            !value[..at].chars().next_back().is_some_and(joins)
-                && !value[at + found.len()..].chars().next().is_some_and(joins)
-        })
+        let items = split(value);
+        self.wanted.iter().all(|wanted| items.iter().any(|item| lower(item) == *wanted))
     }
 }
 
-/// Lowercase without an allocation when nothing changes.
+/// Lowercase, letter by letter: the result for a part of a text is the same part of the result.
 #[must_use]
 pub fn lower(text: &str) -> Cow<'_, str> {
     if text.bytes().all(|b| b.is_ascii() && !b.is_ascii_uppercase()) {
         Cow::Borrowed(text)
+    } else if text.is_ascii() {
+        Cow::Owned(text.to_ascii_lowercase())
     } else {
-        Cow::Owned(text.to_lowercase())
+        // Greek writes a lowercase sigma differently at the end of a word.
+        let letters = text.chars().flat_map(char::to_lowercase);
+        Cow::Owned(letters.map(|c| if c == 'ς' { 'σ' } else { c }).collect())
     }
 }
 
@@ -77,18 +79,30 @@ mod tests {
         assert_eq!(split(" ; "), Vec::<&str>::new());
         assert_eq!(split("de:Berlin"), ["de:Berlin"]);
         assert_eq!(split("Ä:x|ü"), ["Ä:x", "ü"]);
+        assert_eq!(split("hazard;HAZARD"), ["hazard"]);
     }
 
     #[test]
     fn finds_whole_items_only() {
         let sign = ItemFinder::new("1022-10");
-        for value in ["1022-10", "DE:240,1022-10", "DE:240;DE:1022-10[x]", "DE:239, 1022-10;250"] {
+        for value in ["1022-10", "DE:240,1022-10", "DE:240;DE:1022-10", "DE:239, 1022-10;250"] {
             assert!(sign.is_in(value), "{value}");
         }
-        for value in ["1022-101", "11022-10", "DE:1022-10.1", "1022-10-2", ""] {
+        for value in ["1022-101", "11022-10", "DE:1022-10.1", "1022-10-2", "1022-10[x]", "table_1022-10", ""]
+        {
             assert!(!sign.is_in(value), "{value}");
         }
-        assert!(ItemFinder::new("Straße").is_in("alte straße"));
+        assert!(ItemFinder::new(" DE:240").is_in("DE:239,240"));
+        assert!(ItemFinder::new("240,1022-10").is_in("DE:1022-10;DE:240"));
+        assert!(!ItemFinder::new("240,1022-10").is_in("DE:240"));
+        assert!(ItemFinder::new("Straße").is_in("weg;straße"));
         assert!(!ItemFinder::new("").is_in("x"));
+        assert!(!ItemFinder::new(";").is_in("x"));
+    }
+
+    #[test]
+    fn lowercase_does_not_depend_on_the_position() {
+        assert!(lower("ΟΔΟΣ").contains(&*lower("Σ")));
+        assert_eq!(lower("οδος"), lower("ΟΔΟΣ"));
     }
 }

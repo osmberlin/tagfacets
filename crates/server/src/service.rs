@@ -4,6 +4,7 @@
 //! number.
 
 use std::path::Path;
+use std::sync::Arc;
 
 use anyhow::{Context, Result, ensure};
 use schemars::JsonSchema;
@@ -11,16 +12,22 @@ use serde::{Deserialize, Serialize};
 use tagfacets_core::index::{Meta, PerType};
 use tagfacets_core::query::{self, Breakdown, ItemBreakdown, Keys, Matrix, Page, Selection, TagCount};
 use tagfacets_core::{Filter, Index, ObjectType};
+use tokio::sync::Semaphore;
 
 use crate::wiki::{KeyDocs, Wiki};
 
 const MAX_LIST: usize = 1000;
 const MAX_MATRIX: usize = 50;
+const MAX_FILTERS: usize = 20;
+/// Questions answered at the same time. Each one already uses all cores; more would only make all of
+/// them slower.
+const MAX_PARALLEL: usize = 4;
 
 /// All open index files, by dataset id, and the wiki descriptions.
 pub struct Datasets {
     indexes: Vec<(String, Index)>,
     wiki: Wiki,
+    turns: Arc<Semaphore>,
 }
 
 /// Why a question has no answer.
@@ -28,12 +35,18 @@ pub struct Datasets {
 pub enum Error {
     /// No dataset has the id.
     UnknownDataset(String),
+    /// A parameter is out of bounds.
+    TooMuch(String),
+    /// A bug or a damaged file.
+    Crashed,
 }
 
 impl std::fmt::Display for Error {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::UnknownDataset(id) => write!(f, "there is no dataset `{id}`"),
+            Self::TooMuch(reason) => write!(f, "{reason}"),
+            Self::Crashed => write!(f, "the query failed"),
         }
     }
 }
@@ -61,6 +74,7 @@ pub struct CountRequest {
     pub dataset: String,
     /// Conditions that must all hold. None selects every tagged object.
     #[serde(default)]
+    #[schemars(length(max = MAX_FILTERS))]
     pub filter: Vec<Filter>,
     /// Object types to include. None includes all.
     #[serde(default, rename = "type")]
@@ -75,6 +89,7 @@ pub struct ItemsRequest {
     pub dataset: String,
     /// Conditions that must all hold. None selects every tagged object.
     #[serde(default)]
+    #[schemars(length(max = MAX_FILTERS))]
     pub filter: Vec<Filter>,
     /// Object types to include. None includes all.
     #[serde(default, rename = "type")]
@@ -83,6 +98,7 @@ pub struct ItemsRequest {
     pub key: String,
     /// Longest list to return, at most 1000.
     #[serde(default = "default_list")]
+    #[schemars(range(max = MAX_LIST))]
     pub limit: usize,
 }
 
@@ -94,6 +110,7 @@ pub struct BreakdownRequest {
     pub dataset: String,
     /// Conditions that must all hold. None selects every tagged object.
     #[serde(default)]
+    #[schemars(length(max = MAX_FILTERS))]
     pub filter: Vec<Filter>,
     /// Object types to include. None includes all.
     #[serde(default, rename = "type")]
@@ -105,6 +122,7 @@ pub struct BreakdownRequest {
     pub text: String,
     /// Longest list to return, at most 1000.
     #[serde(default = "default_list")]
+    #[schemars(range(max = MAX_LIST))]
     pub limit: usize,
 }
 
@@ -116,6 +134,7 @@ pub struct MatrixRequest {
     pub dataset: String,
     /// Conditions that must all hold. None selects every tagged object.
     #[serde(default)]
+    #[schemars(length(max = MAX_FILTERS))]
     pub filter: Vec<Filter>,
     /// Object types to include. None includes all.
     #[serde(default, rename = "type")]
@@ -126,9 +145,11 @@ pub struct MatrixRequest {
     pub column_key: String,
     /// Most values to give a row of their own, at most 50.
     #[serde(default = "default_matrix")]
+    #[schemars(range(max = MAX_MATRIX))]
     pub rows: usize,
     /// Most values to give a column of their own, at most 50.
     #[serde(default = "default_matrix")]
+    #[schemars(range(max = MAX_MATRIX))]
     pub columns: usize,
 }
 
@@ -140,6 +161,7 @@ pub struct KeysRequest {
     pub dataset: String,
     /// Conditions that must all hold. None selects every tagged object.
     #[serde(default)]
+    #[schemars(length(max = MAX_FILTERS))]
     pub filter: Vec<Filter>,
     /// Object types to include. None includes all.
     #[serde(default, rename = "type")]
@@ -149,6 +171,7 @@ pub struct KeysRequest {
     pub text: String,
     /// Longest list to return, at most 1000.
     #[serde(default = "default_list")]
+    #[schemars(range(max = MAX_LIST))]
     pub limit: usize,
 }
 
@@ -162,6 +185,7 @@ pub struct SearchRequest {
     pub text: String,
     /// Longest list to return, at most 1000.
     #[serde(default = "default_list")]
+    #[schemars(range(max = MAX_LIST))]
     pub limit: usize,
 }
 
@@ -199,20 +223,60 @@ pub struct TagList {
     pub tags: Vec<TagCount>,
 }
 
+/// An answer about selected objects.
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct About<T> {
+    #[serde(flatten)]
+    pub answer: T,
+    /// Keys in the question that no object in the dataset has. Usually a spelling mistake.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub unknown_keys: Vec<String>,
+}
+
 impl Datasets {
-    /// Open every `*.tagfacets` file in `folder`.
+    /// Open every `*.tagfacets` file in `folder`. Reports files that cannot be used and skips them.
     pub fn open(folder: &Path) -> Result<Self> {
         let mut datasets = Vec::new();
         for entry in std::fs::read_dir(folder).with_context(|| format!("reading {}", folder.display()))? {
             let path = entry?.path();
             if path.extension().is_some_and(|e| e == "tagfacets") {
                 let id = path.file_stem().unwrap_or_default().to_string_lossy().into_owned();
-                datasets.push((id, Index::open(&path)?));
+                match Index::open(&path) {
+                    Ok(index) => datasets.push((id, index)),
+                    Err(error) => eprintln!("skipping {}: {error:#}", path.display()),
+                }
             }
         }
-        ensure!(!datasets.is_empty(), "{} holds no *.tagfacets file, run `build` first", folder.display());
+        ensure!(
+            !datasets.is_empty(),
+            "{} holds no usable *.tagfacets file, run `build` first",
+            folder.display()
+        );
         datasets.sort_by(|(a, _), (b, _)| a.cmp(b));
-        Ok(Self { indexes: datasets, wiki: Wiki::open(folder)? })
+        let turns = Arc::new(Semaphore::new(MAX_PARALLEL));
+        Ok(Self { indexes: datasets, wiki: Wiki::open(folder)?, turns })
+    }
+
+    /// Answer a question on a thread for computations, when it is its turn.
+    pub async fn ask<R, A>(
+        self: Arc<Self>,
+        request: R,
+        answer: fn(&Self, &R) -> Result<A, Error>,
+    ) -> Result<A, Error>
+    where
+        R: Send + 'static,
+        A: Send + 'static,
+    {
+        // A client that gives up while waiting drops this future, and its question is never asked.
+        let turn = self.turns.clone().acquire_owned().await.map_err(|_| Error::Crashed)?;
+        let task = tokio::task::spawn_blocking(move || {
+            let _turn = turn;
+            answer(&self, &request)
+        });
+        task.await.unwrap_or_else(|error| {
+            eprintln!("a query crashed: {error}");
+            Err(Error::Crashed)
+        })
     }
 
     fn index(&self, id: &str) -> Result<&Index, Error> {
@@ -221,7 +285,20 @@ impl Datasets {
     }
 
     fn select(&self, id: &str, types: &[ObjectType], filters: &[Filter]) -> Result<Selection<'_>, Error> {
+        at_most("filters", filters.len(), MAX_FILTERS)?;
         Ok(query::select(self.index(id)?, types, filters))
+    }
+
+    /// Add the unknown ones among `keys` and the keys of `filters`.
+    fn about<T>(&self, id: &str, filters: &[Filter], keys: &[&str], answer: T) -> Result<About<T>, Error> {
+        let index = self.index(id)?;
+        let mut unknown_keys: Vec<String> = Vec::new();
+        for key in filters.iter().map(|f| &*f.key).chain(keys.iter().copied()) {
+            if index.find_key(key).is_none() && !unknown_keys.iter().any(|k| k == key) {
+                unknown_keys.push(key.to_owned());
+            }
+        }
+        Ok(About { answer, unknown_keys })
     }
 
     /// All datasets by id.
@@ -232,30 +309,40 @@ impl Datasets {
     }
 
     /// Count the selected objects.
-    pub fn count(&self, r: &CountRequest) -> Result<Count, Error> {
+    pub fn count(&self, r: &CountRequest) -> Result<About<Count>, Error> {
         let selection = self.select(&r.dataset, &r.types, &r.filter)?;
-        Ok(Count { total: selection.total(), by_type: selection.by_type() })
+        let count = Count { total: selection.total(), by_type: selection.by_type() };
+        self.about(&r.dataset, &r.filter, &[], count)
     }
 
     /// Split the selected objects by the values of a key.
-    pub fn breakdown(&self, r: &BreakdownRequest) -> Result<Breakdown, Error> {
-        Ok(self.select(&r.dataset, &r.types, &r.filter)?.breakdown(&r.key, page(&r.text, r.limit)))
+    pub fn breakdown(&self, r: &BreakdownRequest) -> Result<About<Breakdown>, Error> {
+        let page = page(&r.text, r.limit)?;
+        let breakdown = self.select(&r.dataset, &r.types, &r.filter)?.breakdown(&r.key, page);
+        self.about(&r.dataset, &r.filter, &[&r.key], breakdown)
     }
 
     /// Split the selected objects by the items inside the values of a key.
-    pub fn items(&self, r: &ItemsRequest) -> Result<ItemBreakdown, Error> {
-        Ok(self.select(&r.dataset, &r.types, &r.filter)?.item_breakdown(&r.key, r.limit.min(MAX_LIST)))
+    pub fn items(&self, r: &ItemsRequest) -> Result<About<ItemBreakdown>, Error> {
+        at_most("limit", r.limit, MAX_LIST)?;
+        let items = self.select(&r.dataset, &r.types, &r.filter)?.item_breakdown(&r.key, r.limit);
+        self.about(&r.dataset, &r.filter, &[&r.key], items)
     }
 
     /// Split the selected objects by the values of two keys.
-    pub fn matrix(&self, r: &MatrixRequest) -> Result<Matrix, Error> {
+    pub fn matrix(&self, r: &MatrixRequest) -> Result<About<Matrix>, Error> {
+        at_most("rows", r.rows, MAX_MATRIX)?;
+        at_most("columns", r.columns, MAX_MATRIX)?;
         let selection = self.select(&r.dataset, &r.types, &r.filter)?;
-        Ok(selection.matrix(&r.row_key, &r.column_key, r.rows.min(MAX_MATRIX), r.columns.min(MAX_MATRIX)))
+        let matrix = selection.matrix(&r.row_key, &r.column_key, r.rows, r.columns);
+        self.about(&r.dataset, &r.filter, &[&r.row_key, &r.column_key], matrix)
     }
 
     /// List the keys on the selected objects.
-    pub fn keys(&self, r: &KeysRequest) -> Result<Keys, Error> {
-        Ok(self.select(&r.dataset, &r.types, &r.filter)?.keys(page(&r.text, r.limit)))
+    pub fn keys(&self, r: &KeysRequest) -> Result<About<Keys>, Error> {
+        let page = page(&r.text, r.limit)?;
+        let keys = self.select(&r.dataset, &r.types, &r.filter)?.keys(page);
+        self.about(&r.dataset, &r.filter, &[], keys)
     }
 
     /// Look up what the OSM wiki says.
@@ -267,10 +354,19 @@ impl Datasets {
 
     /// Find tags of any key by their value.
     pub fn search(&self, r: &SearchRequest) -> Result<TagList, Error> {
-        Ok(TagList { tags: query::search_tags(self.index(&r.dataset)?, page(&r.text, r.limit)) })
+        Ok(TagList { tags: query::search_tags(self.index(&r.dataset)?, page(&r.text, r.limit)?) })
     }
 }
 
-fn page(text: &str, limit: usize) -> Page<'_> {
-    Page { text, limit: limit.min(MAX_LIST) }
+fn page(text: &str, limit: usize) -> Result<Page<'_>, Error> {
+    at_most("limit", limit, MAX_LIST)?;
+    Ok(Page { text, limit })
+}
+
+fn at_most(name: &str, value: usize, most: usize) -> Result<(), Error> {
+    if value > most {
+        Err(Error::TooMuch(format!("`{name}` is {value}, at most {most} work")))
+    } else {
+        Ok(())
+    }
 }

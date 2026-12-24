@@ -16,6 +16,7 @@ schema = ["dep:schemars"]
 [dependencies]
 anyhow.workspace = true
 bytemuck = "1"
+crc32fast = "1"
 hashbrown = { version = "0.17", default-features = false, optional = true }
 memmap2 = "0.9"
 osmpbf = { version = "0.3", optional = true }

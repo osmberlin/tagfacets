@@ -18,21 +18,22 @@ Store raw values only. Every object has exactly one value per key, so the count 
 
 ## Decision
 
-B. Two rules, both in `crates/core/src/items.rs`:
-
-- To **find** an item (`traffic_sign^1022-10`), it must stand between characters that are not a letter, digit, `.` or `-`.
-- To **list** the items, values are split at `;`, `,` and `|`, and a country prefix like `DE:` is removed.
+B, with one rule for listing and finding, in `crates/core/src/items.rs`: a value is split at `;`, `,` and `|`, a country prefix like `DE:` is removed, and case does not matter.
 
 ## Reason
 
 The raw values stay complete, any key can be split, and a better rule needs no new index files.
 
-The two rules can differ: finding `1022-10` also hits `DE:1022-10[text]`, which the list shows as its own item.
+One rule for both means that a click on an item leads to the number next to it. An earlier version found items between any characters that are not a letter, digit, `.` or `-`. It also found `1022-10[text]`, but `sport^tennis` then hit `table_tennis` too (3,523 instead of 894 objects in Berlin). Free text search with `~` still finds all spellings.
 
 ## Revisit if
 
-Users need rules per key, for example for `opening_hours` or `turn:lanes`.
+Users need rules per key, for example for `opening_hours` or `turn:lanes`, or want `274[30]` counted as `274`.
 
 ## Affects
 
-`crates/core/src/items.rs`, `/api/items`, `split_by_item`
+`crates/core/src/items.rs`, `/api/items`, `split_by_item`, `app/src/filter/overpass.ts`
+
+## History
+
+- 2026-12-24: One rule instead of two, after both code reviews found the difference.
