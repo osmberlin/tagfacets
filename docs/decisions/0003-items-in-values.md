@@ -4,7 +4,7 @@ Decided: 2026-12-24
 
 ## Question
 
-`traffic_sign=DE:240,1022-10` holds two signs in one text. Germany has 16,365 different values of `traffic_sign`; `1022-10` stands alone 1,412 times but is contained in 36,537 objects. How do we count the items?
+`traffic_sign=DE:240,1022-10` holds two signs in one text. Germany has 16,365 different values of `traffic_sign`; `DE:1022-10` stands alone 1,412 times, but 36,380 objects list the sign. How do we count the items?
 
 ## Options
 

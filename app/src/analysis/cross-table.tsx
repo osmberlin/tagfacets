@@ -141,7 +141,7 @@ export const CrossTable = ({ selection, rowKey, columnKey }: Props) => {
                       key={at}
                       onPointerEnter={() => setActive({ row: rowAt, column: at })}
                       className={twJoin(
-                        'min-w-16 rounded-sm px-2 py-1 text-right tabular-nums hover:outline-2 hover:outline-zinc-900',
+                        'min-w-16 rounded-sm px-2 py-1 text-right whitespace-nowrap tabular-nums hover:outline-2 hover:outline-zinc-900',
                         count === 0 ? 'text-zinc-500' : shade(count / base),
                       )}
                     >
