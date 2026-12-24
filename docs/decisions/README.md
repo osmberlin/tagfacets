@@ -1,0 +1,5 @@
+# Decisions
+
+- [0001 Own index](0001-own-index.md): inverted index with runs in one file per dataset, no database
+- [0002 Object order](0002-object-order.md): by type, then by tags, keys with repeating values first
+- [0003 Items in values](0003-items-in-values.md): raw values in the index, items split while answering
