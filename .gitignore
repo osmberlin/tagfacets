@@ -5,3 +5,5 @@ dist
 .tsbuildinfo*
 .DS_Store
 *.log
+app/src/paraglide
+app/project.inlang/cache
