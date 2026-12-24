@@ -20,10 +20,15 @@ pub fn split(value: &str) -> Vec<&str> {
 }
 
 fn strip_country(item: &str) -> &str {
-    match item.as_bytes() {
-        [a, b, b':', ..] if a.is_ascii_uppercase() && b.is_ascii_uppercase() => item[3..].trim_start(),
-        _ => item,
+    let mut item = item;
+    // Some values repeat the prefix. After this loop, an item never changes when it is split again.
+    while let [a, b, b':', ..] = item.as_bytes()
+        && a.is_ascii_uppercase()
+        && b.is_ascii_uppercase()
+    {
+        item = item[3..].trim_start();
     }
+    item
 }
 
 /// Finds values by their items: `1022-10` is in `DE:240,1022-10`, but not in `DE:1022-101`. Ignores
@@ -74,6 +79,7 @@ mod tests {
     #[test]
     fn splits_traffic_signs() {
         assert_eq!(split("DE:240,1022-10"), ["240", "1022-10"]);
+        assert_eq!(split("DE: DE:240;DE:"), ["240"]);
         assert_eq!(split("DE:240;DE:1026-35; DE:240"), ["240", "1026-35"]);
         assert_eq!(split("city_limit"), ["city_limit"]);
         assert_eq!(split(" ; "), Vec::<&str>::new());

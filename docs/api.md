@@ -15,7 +15,7 @@ A filter is one condition on one key, written as text. All filters of a request 
 | `name~brücke`             | have a value that contains the text, ignoring case              |
 | `traffic_sign^1022-10`    | have a value that lists this item, ignoring case                |
 
-`traffic_sign^1022-10` finds `DE:240,1022-10`, but not `DE:1022-101`. Items are separated by `;`, `,` or `|`, and a country prefix like `DE:` does not count. `/items` uses the same rule, so an item has the same count in both. To find `1022-10[text]` as well, use `traffic_sign~1022-10`.
+`traffic_sign^1022-10` finds `DE:240,1022-10`, but not `DE:1022-101`. Items are separated by `;`, `,` or `|`, and a country prefix like `DE:` does not count. `/items` uses the same rule, so an item has the same count in both. `^240,1022-10` asks for values that list both. To find `1022-10[text]` as well, use `traffic_sign~1022-10`.
 
 A backslash makes the next character literal: `ref=A\|B`. More examples: [testdata/filter-syntax.json](../testdata/filter-syntax.json).
 
@@ -23,7 +23,7 @@ A backslash makes the next character literal: `ref=A\|B`. More examples: [testda
 
 ## HTTP
 
-Every endpoint is a `GET` under `/api` and answers with JSON. Lists in the query string repeat the name: `filter=highway&filter=!surface`. Encode special characters inside a filter: `=` as `%3D`, `+` as `%2B`, `&` as `%26`.
+Every endpoint is a `GET` under `/api` and answers with JSON. Lists in the query string repeat the name: `filter=highway&filter=!surface`. Encode special characters inside a filter: `=` as `%3D`, `+` as `%2B`, `&` as `%26`, `#` as `%23`, `%` as `%25`.
 
 | Endpoint     | Answer                                                          | Parameters besides `dataset`, `filter`, `type` |
 | ------------ | --------------------------------------------------------------- | ----------------------------------------------- |
@@ -77,4 +77,4 @@ Without a server, a client can start the program itself:
 claude mcp add tagfacets -- /path/to/tagfacets mcp --data /path/to/data
 ```
 
-Behind a public host name, start the server with `--host example.org`. MCP requests for other host names are refused, which protects local servers from web pages that rebind DNS names.
+The server listens on `127.0.0.1:8080`; change that with `--listen 0.0.0.0:8080`. Behind a public host name, also pass `--host example.org`. MCP requests for other host names are refused, which protects local servers from web pages that rebind DNS names.

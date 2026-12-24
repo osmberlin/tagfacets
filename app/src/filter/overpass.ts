@@ -1,16 +1,10 @@
 import type { ObjectType } from '@/api/schemas'
 import type { Filter } from './filter'
+import { splitItems } from './items'
 
 const quote = (text: string) => `"${text.replaceAll('\\', '\\\\').replaceAll('"', '\\"')}"`
 const literal = (text: string) => text.replaceAll(/[\\^$.|?*+()[\]{}]/g, '\\$&')
 const anyOf = (values: string[]) => `^(${values.map(literal).join('|')})$`
-
-/** The items of a list, as `split` in `crates/core/src/items.rs` finds them. */
-const splitItems = (text: string) =>
-  text
-    .split(/[;,|]/)
-    .map((part) => part.trim().replace(/^[A-Z]{2}:\s*/, ''))
-    .filter((item) => item !== '')
 
 const condition = ({ key, kind, values }: Filter) => {
   const name = quote(key)
@@ -29,6 +23,7 @@ const condition = ({ key, kind, values }: Filter) => {
     case 'contains':
       return `[${name}~${quote(literal(first))},i]`
     case 'item':
+      // Also finds lowercase prefixes, because Overpass ignores case for all or nothing.
       return splitItems(first)
         .map(
           (item) => `[${name}~${quote(`(^|[;,|]) *([a-z]{2}: *)?${literal(item)} *($|[;,|])`)},i]`,

@@ -127,7 +127,7 @@ mod tests {
 
     use super::*;
 
-    /// The app on a small real extract: `tests/data/README.md` says what is in it.
+    /// The app on a small handmade extract: `tests/data/README.md` says what is in it.
     async fn send(request: Request<Body>) -> (StatusCode, Value) {
         let folder = tempfile::tempdir().unwrap();
         let pbf = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/paths.osm.pbf");

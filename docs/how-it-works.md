@@ -9,11 +9,11 @@
 ```
 position              0  1  2  3  4  5  6  7
 highway=track         ■  ■  ■  ■  ■              0–4
-surface=gravel        ■  ■        ■  ■           0–1, 4–5
-tracktype=grade2      ■           ■              0, 4
+surface=gravel        ■  ■           ■  ■        0–1, 5–6
+tracktype=grade2      ■     ■                    0, 2
 ```
 
-4. A combination of conditions is the overlap of these lists. `highway=track` + `surface=gravel` is 0–1 and 4: three objects.
+4. A combination of conditions is the overlap of these lists. `highway=track` + `surface=gravel` is 0–1: two objects.
 
 "Lacks the key" subtracts a list, "one of these values" joins lists. Splitting by a key counts the overlap with every value of that key. All of this works on complete lists, so the counts are exact and no combination has to be prepared.
 

@@ -19,11 +19,13 @@ export type Dataset = z.infer<typeof dataset>
 
 export const datasetsAnswer = z.object({ datasets: z.array(dataset).min(1) })
 
+/** Keys in the question that no object has. */
+const unknownKeys = z.array(z.string()).default([])
+
 export const countAnswer = z.object({
   total: z.number(),
   by_type: perType,
-  /** Keys in the question that no object has. */
-  unknown_keys: z.array(z.string()).default([]),
+  unknown_keys: unknownKeys,
 })
 
 const valueCount = z.object({ value: z.string(), count: z.number() })
@@ -34,6 +36,7 @@ export const breakdownAnswer = z.object({
   distinct: z.number(),
   values: z.array(valueCount),
   other: z.number(),
+  unknown_keys: unknownKeys,
 })
 
 export const itemsAnswer = z.object({
@@ -41,6 +44,7 @@ export const itemsAnswer = z.object({
   missing: z.number(),
   distinct: z.number(),
   items: z.array(valueCount),
+  unknown_keys: unknownKeys,
 })
 
 const bucket = z.discriminatedUnion('kind', [

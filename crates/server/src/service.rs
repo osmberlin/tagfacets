@@ -254,7 +254,11 @@ impl Datasets {
         );
         datasets.sort_by(|(a, _), (b, _)| a.cmp(b));
         let turns = Arc::new(Semaphore::new(MAX_PARALLEL));
-        Ok(Self { indexes: datasets, wiki: Wiki::open(folder)?, turns })
+        let wiki = Wiki::open(folder).unwrap_or_else(|error| {
+            eprintln!("continuing without descriptions: {error:#}");
+            Wiki::default()
+        });
+        Ok(Self { indexes: datasets, wiki, turns })
     }
 
     /// Answer a question on a thread for computations, when it is its turn.

@@ -17,6 +17,11 @@ test('a link survives the round trip and stays readable', () => {
 
 test('a single text is a list with one entry, and nothing is there twice', () => {
   expect(analysisSearch.parse({ filters: 'highway' }).filters).toEqual(['highway'])
+  expect(analysisSearch.parse({ filters: ['a', null, { b: 1 }] }).filters).toEqual([
+    'a',
+    'null',
+    '{"b":1}',
+  ])
   expect(analysisSearch.parse({ filters: ['a', 'b', 'a'] }).filters).toEqual(['a', 'b'])
 })
 

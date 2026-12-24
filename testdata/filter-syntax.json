@@ -18,5 +18,5 @@
     { "text": "a\\=b=c", "key": "a=b", "kind": "in", "values": ["c"] },
     { "text": "!\\!x", "key": "!x", "kind": "missing", "values": [] }
   ],
-  "invalid": ["", "!", "=x", "!a=b", "a!b", "name~", "name^ "]
+  "invalid": ["", "!", "=x", "!a=b", "a!b", "name~", "name^ ", "name^;", "name^DE:"]
 }

@@ -17,7 +17,7 @@
 
 ```bash
 cargo run --release -- serve --data data   # API on port 8080
-cd app && bun run dev                      # app on port 5180, forwards /api to 8080
+cd app && bun install && bun run dev       # app on port 5180, forwards /api to 8080
 ```
 
 Before a commit:
@@ -34,13 +34,18 @@ Script names in `package.json` follow [.claude/rules/package-json-scripts.md](..
 - `crates/core/tests/queries.rs` builds an index from random objects and compares hundreds of random questions with plain counting.
 - `crates/server/src/http.rs` asks the real router over HTTP and MCP.
 - `testdata/filter-syntax.json` keeps the two filter parsers in step.
-- `scripts/check-against-duckdb.py` compares an index of a real extract with DuckDB, which reads the PBF through its own code. Run it after changes to `build.rs`, `runs.rs` or `query.rs`:
+- `scripts/check-against-duckdb.py` compares an index of a real extract with DuckDB, which reads the PBF through its own code. It does not cover the `^` filter. Run it after changes to `build.rs`, `runs.rs` or `query.rs`:
 
 ```bash
+pip install duckdb && cargo build --release
 python scripts/check-against-duckdb.py berlin-latest.osm.pbf data/berlin.tagfacets 200
 ```
 
-- `scripts/check-items.py` asks a running server whether every item of a list has the same count as its filter.
+- `scripts/check-items.py` asks a running server whether every item of a list has the same count as its filter. Run it after changes to `items.rs`:
+
+```bash
+python scripts/check-items.py http://127.0.0.1:8080 berlin
+```
 
 ## Texts
 

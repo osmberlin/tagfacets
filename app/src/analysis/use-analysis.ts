@@ -35,9 +35,15 @@ export const useAnalysis = () => {
     ...(search.types ?? []).filter((type) => !objectTypes.some((known) => known === type)),
   ]
 
-  /** Change parts of the question. `undefined` removes a part from the URL. */
+  /**
+   * Change parts of the question. `undefined` removes a part from the URL. Names the dataset, so that
+   * a shared link keeps its numbers when the server gets more datasets.
+   */
   const update = (changes: Partial<AnalysisSearch>) =>
-    void navigate({ search: (before) => ({ ...before, ...changes }), replace: true })
+    void navigate({
+      search: (before) => ({ ...before, dataset: dataset.id, ...changes }),
+      replace: true,
+    })
   const setFilters = (next: Filter[]) =>
     update({ filters: next.length === 0 ? undefined : next.map(formatFilter) })
 

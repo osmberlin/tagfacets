@@ -3,7 +3,14 @@ import { useState } from 'react'
 import { twJoin } from 'tailwind-merge'
 import { breakdownQuery, type Selection } from '@/api/queries'
 import { kindLabel, valueLabel } from '@/filter/describe-filter'
-import { type Filter, type FilterKind, filterKinds, mainFilterOn } from '@/filter/filter'
+import {
+  type Filter,
+  type FilterKind,
+  filterKinds,
+  formatFilter,
+  mainFilterOn,
+  parseFilter,
+} from '@/filter/filter'
 import * as m from '@/paraglide/messages'
 import { Button } from '@/shared/button'
 import { inputClasses } from '@/shared/classes'
@@ -47,7 +54,8 @@ export const FilterEditor = ({ initial, selection, onApply }: EditorProps) => {
   const [focusField, setFocusField] = useState(true)
   const picksValues = kind === 'in' || kind === 'not-in'
   const writesText = kind === 'contains' || kind === 'item'
-  const complete = picksValues ? values.length > 0 : !writesText || (values[0] ?? '').trim() !== ''
+  const edited: Filter = { key, kind, values: picksValues || writesText ? values : [] }
+  const complete = picksValues ? values.length > 0 : parseFilter(formatFilter(edited)) !== undefined
 
   const changeKind = (next: FilterKind) => {
     const lists = (k: FilterKind) => k === 'in' || k === 'not-in'
@@ -61,7 +69,7 @@ export const FilterEditor = ({ initial, selection, onApply }: EditorProps) => {
       className="space-y-3"
       onSubmit={(event) => {
         event.preventDefault()
-        onApply({ key, kind, values: picksValues || writesText ? values : [] })
+        onApply(edited)
       }}
     >
       <h2 className="font-mono text-sm font-semibold break-all">{key}</h2>
@@ -115,7 +123,7 @@ type PickerProps = {
   filterKey: string
   selection: Selection
   picked: string[]
-  onChange: (values: string[]) => void
+  onChange: React.Dispatch<React.SetStateAction<string[]>>
   autoFocus: boolean
 }
 
@@ -130,8 +138,8 @@ const ValuePicker = ({ filterKey, selection, picked, onChange, autoFocus }: Pick
   /** Pick the best match for the text, also when its answer is still on the way. */
   const pickFirst = async () => {
     const { values } = await queryClient.fetchQuery(query)
-    const first = values.find(({ value }) => !picked.includes(value))
-    if (first) onChange([...picked, first.value])
+    const best = values[0]?.value
+    if (best !== undefined) onChange((now) => (now.includes(best) ? now : [...now, best]))
     setText('')
   }
 

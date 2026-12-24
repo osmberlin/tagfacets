@@ -1,6 +1,8 @@
 // The text form of a condition, as the API reads it. `crates/core/src/filter.rs` is the reference;
 // both sides test against `testdata/filter-syntax.json`.
 
+import { splitItems } from './items'
+
 export const filterKinds = ['exists', 'missing', 'in', 'not-in', 'contains', 'item'] as const
 export type FilterKind = (typeof filterKinds)[number]
 
@@ -50,8 +52,10 @@ export const parseFilter = (text: string): Filter | undefined => {
   if (rest.startsWith('=')) return { key, kind: 'in', values: splitValues(rest.slice(1)) }
   if (rest.startsWith('!')) return undefined
   const { taken } = takeUntil(rest.slice(1), '')
-  if (taken.trim() === '') return undefined
-  return { key, kind: rest.startsWith('~') ? 'contains' : 'item', values: [taken] }
+  if (rest.startsWith('~')) {
+    return taken.trim() === '' ? undefined : { key, kind: 'contains', values: [taken] }
+  }
+  return splitItems(taken).length === 0 ? undefined : { key, kind: 'item', values: [taken] }
 }
 
 const escape = (text: string, special: string) =>

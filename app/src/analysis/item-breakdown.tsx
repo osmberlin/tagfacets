@@ -18,14 +18,18 @@ export const ItemBreakdown = ({ selection, by, limit, more }: Props) => {
   const { total, missing, distinct } = data
   return (
     <BarResult
-      sentence={m.items_sentence({
-        total: formatCount(total),
-        key: by,
-        count: formatCount(total - missing),
-        share: formatShare(total - missing, total),
-        n: distinct,
-        distinct: formatCount(distinct),
-      })}
+      sentence={
+        data.unknown_keys.includes(by)
+          ? m.unknown_keys({ keys: by })
+          : m.items_sentence({
+              total: formatCount(total),
+              key: by,
+              count: formatCount(total - missing),
+              share: formatShare(total - missing, total),
+              n: distinct,
+              distinct: formatCount(distinct),
+            })
+      }
       stale={isPlaceholderData}
       listed={data.items.length}
       distinct={distinct}

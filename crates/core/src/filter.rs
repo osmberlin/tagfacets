@@ -16,6 +16,8 @@ use std::str::FromStr;
 
 use serde::{Deserialize, Serialize};
 
+use crate::items;
+
 /// What the value of a key must look like.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Matcher {
@@ -142,15 +144,20 @@ impl FromStr for Filter {
         } else if let Some(values) = rest.strip_prefix('=') {
             Matcher::In(split_values(values))
         } else if let Some(needle) = rest.strip_prefix('~') {
-            Matcher::Contains(take_until(needle, |_| false).0)
+            let text = take_until(needle, |_| false).0;
+            if text.trim().is_empty() {
+                return Err(error("the search text is empty"));
+            }
+            Matcher::Contains(text)
         } else if let Some(item) = rest.strip_prefix('^') {
-            Matcher::HasItem(take_until(item, |_| false).0)
+            let text = take_until(item, |_| false).0;
+            if items::split(&text).is_empty() {
+                return Err(error("there is no item after `^`"));
+            }
+            Matcher::HasItem(text)
         } else {
             return Err(error("expected `=`, `!=`, `~` or `^` after the key"));
         };
-        if matches!(&matcher, Matcher::Contains(s) | Matcher::HasItem(s) if s.trim().is_empty()) {
-            return Err(error("the search text is empty"));
-        }
         Ok(Self { key, matcher })
     }
 }

@@ -3,9 +3,12 @@ import { z } from 'zod'
 // The router turns bare digits and `true` into numbers and booleans. Keys and values are text.
 const text = z.union([z.string(), z.number(), z.boolean()]).transform(String)
 
+/** Anything else in a list becomes text too, so that it can be reported instead of lost. */
+const entry = z.union([text, z.unknown().transform((other) => JSON.stringify(other) ?? '')])
+
 /** A list, also when a link gives only one text. */
 const texts = z
-  .union([z.array(text), text.transform((single) => [single])])
+  .union([z.array(entry), text.transform((single) => [single])])
   .transform((all) => [...new Set(all)])
 
 export const cellModes = ['count', 'row', 'column'] as const

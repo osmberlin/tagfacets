@@ -112,11 +112,14 @@ fn main() -> Result<()> {
 fn region_of(pbf: &Path) -> String {
     let name = pbf.file_name().unwrap_or_default().to_string_lossy();
     let name = name.split('.').next().unwrap_or_default();
-    let is_version = |end: &str| end == "latest" || end.bytes().all(|b| b.is_ascii_digit());
-    match name.rsplit_once('-') {
-        Some((region, end)) if is_version(end) => region.to_owned(),
-        _ => name.to_owned(),
+    let is_version = |part: &str| part == "latest" || part.bytes().all(|b| b.is_ascii_digit());
+    let mut region = name;
+    while let Some((start, end)) = region.rsplit_once('-')
+        && is_version(end)
+    {
+        region = start;
     }
+    region.to_owned()
 }
 
 fn block_on(task: impl Future<Output = Result<()>>) -> Result<()> {
@@ -126,7 +129,13 @@ fn block_on(task: impl Future<Output = Result<()>>) -> Result<()> {
 fn run_query(q: &Query) -> Result<()> {
     ensure!(q.by.len() <= 2, "a cross table has two keys, but `--by` is there {} times", q.by.len());
     ensure!(!q.items || q.by.len() == 1, "`--items` works with one `--by`");
+    ensure!(!q.items || q.text.is_empty(), "`--text` does not work with `--items`");
     let index = Index::open(&q.index)?;
+    for key in q.filters.iter().map(|f| &f.key).chain(&q.by) {
+        if index.find_key(key).is_none() {
+            eprintln!("no object has the key `{key}`");
+        }
+    }
     let started = Instant::now();
     let selection = query::select(&index, &q.types, &q.filters);
     let page = Page { text: &q.text, limit: q.limit };
@@ -152,6 +161,7 @@ mod tests {
             ("data/berlin-latest.osm.pbf", "berlin"),
             ("baden-wuerttemberg-latest.osm.pbf", "baden-wuerttemberg"),
             ("germany-261224.osm.pbf", "germany"),
+            ("germany-2026-12-01.osm.pbf", "germany"),
             ("ile-de-france.pbf", "ile-de-france"),
         ] {
             assert_eq!(region_of(Path::new(file)), region);

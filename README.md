@@ -12,7 +12,7 @@ tagfacets is a separate project and does not replace Taginfo. Descriptions, appr
 
 ## Quick start
 
-You need Rust, [Bun](https://bun.sh) and a PBF file, for example from [Geofabrik](https://download.geofabrik.de).
+You need Rust 1.90, [Bun](https://bun.sh) 1.5 and a PBF file, for example from [Geofabrik](https://download.geofabrik.de).
 
 ```bash
 cargo build --release
