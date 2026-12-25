@@ -11,12 +11,14 @@ use crate::filter::{Filter, Matcher};
 use crate::index::{Index, KeyId, ValueId};
 use crate::items::{self, ItemFinder};
 use crate::object::ObjectType;
-use crate::runs::{self, Run};
+use crate::runs::{self, List, Run};
+use crate::text::TextFinder;
 
 /// Values checked together before looking at the current top N again.
 const VALUES_PER_STEP: usize = 4096;
-/// Smallest piece of work worth handing to another thread.
-const MIN_PARALLEL: usize = 256;
+/// Largest number of lists one thread takes at a time. Small, because keys and values start with
+/// their most frequent entries: the first few can be most of the work.
+const LISTS_PER_TASK: usize = 64;
 
 /// The objects that match some filters.
 #[derive(Debug)]
@@ -40,8 +42,15 @@ impl Page<'_> {
     /// Sort entries, given with their count, and cut the list. Equal counts keep their order.
     fn cut<'n, T: Copy>(self, entries: &mut Vec<(T, u64)>, name: impl Fn(T) -> &'n str) {
         let exact = |entry: T| !self.text.is_empty() && name(entry) == self.text;
-        entries.sort_by_key(|&(entry, n)| (!exact(entry), Reverse(n)));
-        entries.truncate(self.limit);
+        let mut order: Vec<(bool, Reverse<u64>, usize)> =
+            entries.iter().enumerate().map(|(at, &(entry, n))| (!exact(entry), Reverse(n), at)).collect();
+        // Sorting only what stays is much faster for keys with hundreds of thousands of values.
+        if self.limit < order.len() {
+            order.select_nth_unstable(self.limit);
+            order.truncate(self.limit);
+        }
+        order.sort_unstable();
+        *entries = order.into_iter().map(|(_, _, at)| entries[at]).collect();
     }
 }
 
@@ -201,35 +210,36 @@ fn apply(index: &Index, selected: Vec<Run>, matcher: &Matcher, key: Option<KeyId
     let find = |values: &[String]| values.iter().filter_map(|v| index.find_value(key, v)).collect::<Vec<_>>();
     match matcher {
         Matcher::Exists => runs::intersect(&selected, index.key_runs(key)),
-        Matcher::Missing => runs::subtract(&selected, index.key_runs(key)),
+        Matcher::Missing => without(&selected, index.key_runs(key)),
         Matcher::In(values) => with_any(index, &selected, &find(values)),
         Matcher::NotIn(values) => {
             let with_key = runs::intersect(&selected, index.key_runs(key));
-            let excluded = find(values).into_iter().flat_map(|value| index.value_runs(value)).collect();
-            runs::subtract(&with_key, runs::union(excluded).into_iter())
+            let excluded = with_any(index, &with_key, &find(values));
+            runs::subtract(&with_key, excluded.into_iter())
         }
         Matcher::Contains(text) => {
-            let needle = items::lower(text);
-            with_any(index, &selected, &matching(index, key, |value| contains(value, &needle)))
+            let values = TextFinder::new(text).values(index, key, usize::MAX, |_| true);
+            with_any(index, &selected, &values)
         }
         Matcher::HasItem(item) => {
             let finder = ItemFinder::new(item);
-            with_any(index, &selected, &matching(index, key, |value| finder.is_in(value)))
+            let longest = finder.longest().unwrap_or_default();
+            let values = TextFinder::new(longest).values(index, key, usize::MAX, |text| finder.is_in(text));
+            with_any(index, &selected, &values)
         }
     }
 }
 
-/// Values of `key` whose text satisfies `test`.
-fn matching(index: &Index, key: KeyId, test: impl Fn(&str) -> bool + Sync) -> Vec<ValueId> {
-    let values: Vec<ValueId> = index.values(key).into_iter().collect();
-    values.into_par_iter().with_min_len(MIN_PARALLEL).filter(|&v| test(index.value_name(v))).collect()
+/// The part of `selected` that is not in `list`. Reads only the parts of the list it needs.
+fn without(selected: &[Run], list: List) -> Vec<Run> {
+    runs::subtract(selected, runs::intersect(selected, list).into_iter())
 }
 
 /// The part of `selected` with any of `values`.
 fn with_any(index: &Index, selected: &[Run], values: &[ValueId]) -> Vec<Run> {
     let parts: Vec<Run> = values
         .par_iter()
-        .with_min_len(MIN_PARALLEL)
+        .with_max_len(LISTS_PER_TASK)
         .flat_map_iter(|&value| runs::intersect(selected, index.value_runs(value)))
         .collect();
     runs::union(parts)
@@ -246,7 +256,8 @@ impl Selection<'_> {
     #[must_use]
     pub fn by_type(&self) -> crate::index::PerType {
         crate::index::PerType::from_fn(|t| {
-            runs::count_overlap(&self.runs, std::iter::once(self.index.type_run(t)))
+            let of_type = [self.index.type_run(t)];
+            runs::total(&runs::overlap(&self.runs, &of_type))
         })
     }
 
@@ -263,8 +274,18 @@ impl Selection<'_> {
             };
         };
         let with_key = self.with_key(key);
-        let mut counts = self.value_counts(key, page.text);
-        let distinct = counts.len() as u64;
+        let (mut counts, distinct) = if page.text.is_empty() && with_key == self.index.key_count(key) {
+            // The selection holds every object with the key, so the counts are the stored ones and the
+            // values are in order already.
+            let values = self.index.values(key);
+            let distinct = values.len() as u64;
+            let first = values.into_iter().take(page.limit);
+            (first.map(|value| (value, self.index.value_count(value))).collect(), distinct)
+        } else {
+            let counts = self.value_counts(key, page.text);
+            let distinct = counts.len() as u64;
+            (counts, distinct)
+        };
         page.cut(&mut counts, |value| self.index.value_name(value));
         let listed: u64 = counts.iter().map(|(_, n)| n).sum();
         Breakdown {
@@ -327,7 +348,7 @@ impl Selection<'_> {
             .map(|&value| split(&runs::intersect(&self.runs, self.index.value_runs(value))))
             .collect();
         let missing = match row_key {
-            Some(key) => split(&runs::subtract(&self.runs, self.index.key_runs(key))),
+            Some(key) => split(&without(&self.runs, self.index.key_runs(key))),
             None => column_totals.clone(),
         };
         let mut other = column_totals.clone();
@@ -350,13 +371,13 @@ impl Selection<'_> {
     /// The keys on the selected objects.
     #[must_use]
     pub fn keys(&self, page: Page) -> Keys {
-        let needle = items::lower(page.text);
+        let finder = TextFinder::new(page.text);
         let mut counts: Vec<(KeyId, u64)> = self
             .index
             .keys()
             .par_iter()
-            .with_min_len(MIN_PARALLEL)
-            .filter(|&&key| contains(self.index.key_name(key), &needle))
+            .with_max_len(LISTS_PER_TASK)
+            .filter(|&&key| finder.is_in(self.index.key_name(key)))
             .map(|&key| (key, self.with_key(key)))
             .filter(|&(_, n)| n > 0)
             .collect();
@@ -380,12 +401,14 @@ impl Selection<'_> {
 
     /// The values of `key` that contain `text` and occur in the selection, in index order.
     fn value_counts(&self, key: KeyId, text: &str) -> Vec<(ValueId, u64)> {
-        let needle = items::lower(text);
-        let values: Vec<ValueId> = self.index.values(key).into_iter().collect();
+        let values: Vec<ValueId> = if text.is_empty() {
+            self.index.values(key).into_iter().collect()
+        } else {
+            TextFinder::new(text).values(self.index, key, usize::MAX, |_| true)
+        };
         values
             .into_par_iter()
-            .with_min_len(MIN_PARALLEL)
-            .filter(|&value| contains(self.index.value_name(value), &needle))
+            .with_max_len(LISTS_PER_TASK)
             .map(|value| (value, self.with_value(value)))
             .filter(|&(_, n)| n > 0)
             .collect()
@@ -403,7 +426,7 @@ impl Selection<'_> {
             }
             top.par_extend(
                 step.par_iter()
-                    .with_min_len(MIN_PARALLEL)
+                    .with_max_len(LISTS_PER_TASK)
                     .map(|&value| (value, self.with_value(value)))
                     .filter(|&(_, n)| n > 0),
             );
@@ -436,23 +459,18 @@ fn keep_top<T>(counts: &mut Vec<(T, u64)>, limit: usize) {
     counts.truncate(limit);
 }
 
-/// Whether `text` contains the lowercase `needle`, ignoring case.
-fn contains(text: &str, needle: &str) -> bool {
-    needle.is_empty() || items::lower(text).contains(needle)
-}
-
 /// Tags of any key whose value contains the text of `page`. Counts are for the whole dataset.
 #[must_use]
 pub fn search_tags(index: &Index, page: Page) -> Vec<TagCount> {
-    let needle = items::lower(page.text);
+    let finder = TextFinder::new(page.text);
     let mut found: Vec<((KeyId, ValueId), u64)> = index
         .keys()
         .par_iter()
         .flat_map_iter(|&key| {
             // Values come in order of frequency, so after `limit` hits only an exact match counts.
-            let hits = index.values(key).into_iter().filter(|&v| contains(index.value_name(v), &needle));
+            let hits = finder.values(index, key, page.limit, |_| true).into_iter();
             let exact = index.find_value(key, page.text);
-            hits.take(page.limit).filter(move |&v| Some(v) != exact).chain(exact).map(move |v| (key, v))
+            hits.filter(move |&v| Some(v) != exact).chain(exact).map(move |v| (key, v))
         })
         .map(|(key, value)| ((key, value), index.value_count(value)))
         .collect();

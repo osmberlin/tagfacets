@@ -17,14 +17,14 @@ use memmap2::Mmap;
 use serde::{Deserialize, Serialize};
 
 use crate::object::ObjectType;
-use crate::runs::{Decoder, Run};
+use crate::runs::{List, Run};
 
 #[cfg(target_endian = "big")]
 compile_error!("the index file is read in place and needs a little-endian machine");
 
 const MAGIC: [u8; 8] = *b"TAGFACET";
 /// Raised whenever the layout changes. Old files must be rebuilt.
-pub const FORMAT_VERSION: u32 = 2;
+pub const FORMAT_VERSION: u32 = 3;
 /// The checksum covers everything from here on: the section table and the sections.
 const CHECKED_FROM: usize = 24;
 const HEADER_LEN: usize = CHECKED_FROM + Section::COUNT * 16;
@@ -336,6 +336,16 @@ impl Index {
             .unwrap_or_default()
     }
 
+    /// The texts of all values of a key back to back, and where each of them starts in there. The
+    /// last entry is the end of the last text. Empty if the file is damaged.
+    pub(crate) fn value_texts(&self, key: KeyId) -> (&[u8], &[u32]) {
+        let ValueIds(range) = self.values(key);
+        let starts = &self.numbers(Section::ValueNameOffsets)[range.start as usize..=range.end as usize];
+        let text = self.bytes(Section::ValueNames);
+        let bounds = starts[0] as usize..starts[starts.len() - 1] as usize;
+        text.get(bounds).map_or((&[], &[]), |text| (text, starts))
+    }
+
     /// Number of objects with the key.
     #[must_use]
     pub fn key_count(&self, key: KeyId) -> u64 {
@@ -350,20 +360,34 @@ impl Index {
 
     /// Positions of the objects with the key.
     #[must_use]
-    pub fn key_runs(&self, key: KeyId) -> Decoder<'_> {
-        Decoder::new(self.entry(Section::KeyLists, Section::KeyListOffsets, key.0))
+    pub fn key_runs(&self, key: KeyId) -> List<'_> {
+        List::new(self.entry(Section::KeyLists, Section::KeyListOffsets, key.0))
     }
 
     /// Positions of the objects with the value.
     #[must_use]
-    pub fn value_runs(&self, value: ValueId) -> Decoder<'_> {
-        Decoder::new(self.entry(Section::ValueLists, Section::ValueListOffsets, value.0))
+    pub fn value_runs(&self, value: ValueId) -> List<'_> {
+        List::new(self.entry(Section::ValueLists, Section::ValueListOffsets, value.0))
     }
 }
 
 /// The consecutive value ids of one key.
 #[derive(Clone, Debug)]
 pub struct ValueIds(Range<u32>);
+
+impl ValueIds {
+    /// Number of values.
+    #[must_use]
+    pub fn len(&self) -> usize {
+        self.0.len()
+    }
+
+    /// Whether the key has no values.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+}
 
 impl IntoIterator for ValueIds {
     type Item = ValueId;

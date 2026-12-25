@@ -18,6 +18,7 @@ pub mod items;
 pub mod object;
 pub mod query;
 pub mod runs;
+mod text;
 
 pub use filter::{Filter, Matcher};
 pub use index::Index;

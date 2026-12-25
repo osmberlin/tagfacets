@@ -45,6 +45,11 @@ impl ItemFinder {
         Self { wanted: split(item).into_iter().map(|item| lower(item).into_owned()).collect() }
     }
 
+    /// The longest item to look for. `None` if there is none, and then no value has it.
+    pub(crate) fn longest(&self) -> Option<&str> {
+        self.wanted.iter().map(String::as_str).max_by_key(|item| item.len())
+    }
+
     /// Whether `value` has the item.
     #[must_use]
     pub fn is_in(&self, value: &str) -> bool {
