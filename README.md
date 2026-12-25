@@ -10,6 +10,11 @@ Taginfo tells you how often a tag is used and which two tags occur together. tag
 
 tagfacets is a separate project and does not replace Taginfo. Descriptions, approval status and project counts come from the [Taginfo downloads](https://taginfo.openstreetmap.org/download).
 
+## Inspiration
+
+- [Taginfo](https://taginfo.openstreetmap.org), the reference for how OSM tags are used.
+- ["None: a story of data that isn't there"](https://media.ccc.de/v/sotm2022-18461-none-a-story-of-data-that-isn-t-there), a talk by Gala Camacho and Simona Ciocoiu (Diagonal) at State of the Map 2022. It shows why to look at what is missing before you analyse OSM data. Missing tags are spread unevenly, and a missing tag can mean several things. What we take from it: [docs/inspiration.md](docs/inspiration.md)
+
 ## Quick start
 
 You need Rust 1.90, [Bun](https://bun.sh) 1.5 and a PBF file, for example from [Geofabrik](https://download.geofabrik.de).
@@ -44,6 +49,7 @@ bun app/scripts/import-wiki.ts taginfo-wiki.db taginfo-projects.db data/wiki.jso
 - [docs/development.md](docs/development.md): layout, commands, tests
 - [docs/decisions/](docs/decisions/README.md): what we weighed and why
 - [docs/plan.md](docs/plan.md): what comes next
+- [docs/inspiration.md](docs/inspiration.md): the talk behind our view on missing tags
 
 ## License
 
