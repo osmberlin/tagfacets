@@ -7,10 +7,16 @@ import { type Filter, narrow } from '@/filter/filter'
 import * as m from '@/paraglide/messages'
 import { getLocale } from '@/paraglide/runtime'
 import { formatCount, formatShare } from '@/shared/format'
+import { bold } from '@/shared/rich-text'
 
-/** What a row, a column or a cell says about its objects. `rest` are the values not listed. */
-export type Trait =
-  | { key: string; kind: 'exists' | 'missing' | 'rest' }
+/**
+ * What a row, a column or a cell says about its objects. `rest` are the values not listed, `bare`
+ * are the objects without another tag than those in the question.
+ */
+export type Trait = { kind: 'bare' } | { key: string; kind: 'rest' } | FilterTrait
+/** A trait that is a condition too. */
+export type FilterTrait =
+  | { key: string; kind: 'exists' | 'missing' }
   | { key: string; kind: 'in' | 'item'; value: string }
 
 export const bucketTrait = (key: string, bucket: Bucket): Trait => {
@@ -22,6 +28,14 @@ export const bucketTrait = (key: string, bucket: Bucket): Trait => {
     case 'missing':
       return { key, kind: 'missing' }
   }
+}
+
+/** What a condition says, if one word for it exists. */
+export const filterTrait = ({ key, kind, values }: Filter): FilterTrait | undefined => {
+  if (kind === 'exists' || kind === 'missing') return { key, kind }
+  const value = values[0]
+  const single = values.length === 1 && (kind === 'in' || kind === 'item')
+  return single && value !== undefined ? { key, kind, value } : undefined
 }
 
 /** With more conditions than this, the sentence counts them instead of naming them. */
@@ -67,6 +81,7 @@ const withFilter = ({ key, kind, values }: Filter) => {
 
 /** A trait as an object of "have": "the tag surface=asphalt". */
 const have = (trait: Trait) => {
+  if (trait.kind === 'bare') return m.have_nothing_else()
   const { key } = trait
   switch (trait.kind) {
     case 'exists':
@@ -86,7 +101,8 @@ const have = (trait: Trait) => {
 
 const nouns = { node: m.group_node, way: m.group_way, relation: m.group_relation }
 
-const noun = (types: Selection['types'], n: number) => {
+/** "ways", in the form that follows a number after "of" or "on". */
+export const noun = (types: Selection['types'], n: number) => {
   if (types.length === 1 || (types.length === 2 && n !== 1)) {
     return list(types.map((type) => nouns[type]({ n })))
   }
@@ -95,7 +111,7 @@ const noun = (types: Selection['types'], n: number) => {
 
 /** The conditions of the selection and `trait`, without those that `trait` makes redundant. */
 const conditions = (filters: Filter[], trait?: Trait) => {
-  if (!trait) return { rest: filters, own: [] }
+  if (!trait || trait.kind === 'bare') return { rest: filters, own: [] }
   const { key, kind } = trait
   if (kind === 'rest') {
     const rest = filters.filter((filter) => filter.key !== key || filter.kind !== 'exists')
@@ -114,13 +130,12 @@ const group = ({ filters, types }: Selection, n: number, trait?: Trait) => {
       : rest.map(withFilter)
   const all = [...named, ...own]
   return m.group({
-    count: formatCount(n),
-    noun: noun(types, n),
+    objects: bold(`${formatCount(n)} ${noun(types, n)}`),
     which: all.length === 0 ? m.with_tags() : list(all),
   })
 }
 
-const shareInWords = (n: number, total: number) => {
+export const shareInWords = (n: number, total: number) => {
   const share = formatShare(n, total)
   if (share.startsWith('< ')) return m.share_less_than({ share: share.slice(2) })
   if (share.startsWith('> ')) return m.share_more_than({ share: share.slice(2) })
@@ -137,18 +152,24 @@ type Share = {
   has: Trait[]
 }
 
-export const shareSentence = ({ selection, within, total, count, has }: Share) =>
-  m.share_sentence({
+export const shareSentence = ({ selection, within, total, count, has }: Share) => {
+  if (total === 0) return m.no_objects()
+  return m.share_sentence({
     n: total,
     group: group(selection, total, within),
-    share: shareInWords(count, total),
+    share: bold(shareInWords(count, total)),
     count: formatCount(count),
     what: list(has.map(have)),
   })
+}
 
 /** The same count, measured against the objects that have the key at all. */
 export const withinKeySentence = (key: string, count: number, withKey: number) =>
   m.share_within_key({ key, count: formatCount(withKey), share: shareInWords(count, withKey) })
+
+/** What the shares in a list are measured against. */
+export const wholeSentence = (selection: Selection, total: number) =>
+  m.share_of({ group: group(selection, total) })
 
 export const tableSentence = (selection: Selection, total: number) =>
   m.table_of({ group: group(selection, total) })

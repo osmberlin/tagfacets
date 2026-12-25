@@ -2,7 +2,8 @@ import { beforeEach, expect, test } from 'vitest'
 import type { Selection } from '@/api/queries'
 import { parseFilter } from '@/filter/filter'
 import { overwriteGetLocale } from '@/paraglide/runtime'
-import { bucketTrait, shareSentence, tableSentence, withinKeySentence } from './share-sentence'
+import { bold, plain as unmarked } from '@/shared/rich-text'
+import * as sentences from './share-sentence'
 
 const select = (filters: string[], types: Selection['types'] = []): Selection => ({
   dataset: 'berlin',
@@ -14,6 +15,12 @@ const good = { key: 'smoothness', kind: 'in', value: 'good' } as const
 /** `Intl` puts non-breaking spaces before `%`. */
 const plain = (text: string) => text.replaceAll('\u00a0', ' ')
 
+const { bucketTrait, withinKeySentence } = sentences
+const shareSentence = (share: Parameters<typeof sentences.shareSentence>[0]) =>
+  unmarked(sentences.shareSentence(share))
+const tableSentence = (...all: Parameters<typeof sentences.tableSentence>) =>
+  unmarked(sentences.tableSentence(...all))
+
 beforeEach(() => overwriteGetLocale(() => 'en'))
 
 test('a share names the objects that are 100 %', () => {
@@ -23,7 +30,7 @@ test('a share names the objects that are 100 %', () => {
   )
   overwriteGetLocale(() => 'de')
   expect(plain(shareSentence({ selection, total: 1000, count: 200, has: [asphalt] }))).toBe(
-    'Von allen 1.000 Ways mit dem Tag highway=residential haben 20 % (200) den Tag surface=asphalt.',
+    'Von allen 1.000 Ways mit dem Tag highway=residential haben 20 % (200) das Tag surface=asphalt.',
   )
 })
 
@@ -60,7 +67,7 @@ test('missing keys, rarer values and tiny shares have words', () => {
       }),
     ),
   ).toBe(
-    'Von allen 100.000 Objekten mit dem Key highway und ohne den Key surface haben weniger als 0,1 % (1) einen selteneren Wert für smoothness.',
+    'Von allen 100.000 Objekten mit dem Key highway und ohne den Key surface haben weniger als 0,1 % (1) einen anderen Wert für smoothness als die gezeigten.',
   )
 })
 
@@ -93,4 +100,19 @@ test('every kind of condition fits into the sentence', () => {
   expect(tableSentence(select(filters), 7)).toBe(
     'Die ganze Tabelle besteht aus 7 Objekten mit dem Text „straße“ in name, mit dem Eintrag 240 in traffic_sign und mit einem anderen Wert für surface als asphalt oder paved.',
   )
+})
+
+test('objects without another tag have words too', () => {
+  const selection = select(['highway=track'], ['way'])
+  const share = { selection, total: 1000, count: 106, has: [{ kind: 'bare' as const }] }
+  expect(shareSentence(share)).toBe(
+    'Of all 1,000 ways with the tag highway=track, 10.6% (106) have no other tag.',
+  )
+})
+
+test('the share and what is 100 % stand out', () => {
+  const selection = select(['highway=residential'], ['way'])
+  const text = sentences.shareSentence({ selection, total: 1000, count: 200, has: [asphalt] })
+  expect(text).toContain(`Of all ${bold('1,000 ways')} with`)
+  expect(text).toContain(`${bold('20%')} (200)`)
 })

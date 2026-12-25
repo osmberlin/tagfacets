@@ -13,6 +13,17 @@ export const formatShare = (n: number, total: number) => {
   return percent(share)
 }
 
+/** Without a fraction, for narrow cells. Tiny shares still do not look like zero. */
+export const formatWholeShare = (n: number, total: number) => {
+  if (total === 0) return '–'
+  const percent = (value: number) =>
+    new Intl.NumberFormat(getLocale(), { style: 'percent', maximumFractionDigits: 0 }).format(value)
+  const share = n / total
+  if (n > 0 && share < 0.01) return `< ${percent(0.01)}`
+  if (n < total && share > 0.99) return `> ${percent(0.99)}`
+  return percent(share)
+}
+
 export const formatDay = (secondsSince1970: number) =>
   new Intl.DateTimeFormat(getLocale(), { dateStyle: 'medium', timeZone: 'UTC' }).format(
     secondsSince1970 * 1000,

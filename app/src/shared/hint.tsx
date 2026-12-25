@@ -81,7 +81,7 @@ const OpenHint = ({ id, anchor, close, children }: Props & { anchor: Element }) 
       id={id}
       role="tooltip"
       style={floatingStyles}
-      className="pointer-events-none z-30 w-max max-w-[min(22rem,calc(100vw-1rem))] space-y-1 rounded-md bg-zinc-900 px-3 py-2 text-sm wrap-anywhere text-white shadow-lg"
+      className="pointer-events-none z-30 w-max max-w-[min(22rem,calc(100vw-1rem))] space-y-1 rounded-md bg-slate-900 px-3 py-2 text-sm wrap-anywhere text-white shadow-lg"
     >
       {children}
     </div>

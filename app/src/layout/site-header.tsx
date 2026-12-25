@@ -1,52 +1,70 @@
-import { Link, useNavigate } from '@tanstack/react-router'
-import type { Dataset } from '@/api/schemas'
+import { Menu, MenuButton, MenuItem, MenuItems } from '@headlessui/react'
+import { GlobeAltIcon, MagnifyingGlassIcon } from '@heroicons/react/20/solid'
+import { Link } from '@tanstack/react-router'
+import { twMerge } from 'tailwind-merge'
 import * as m from '@/paraglide/messages'
 import { getLocale, locales, setLocale } from '@/paraglide/runtime'
-import { formatDay } from '@/shared/format'
-import { Segmented } from '@/shared/segmented'
+import { SHORTCUT, useSearchDialog } from '@/search/search-context'
+import { buttonClasses } from '@/shared/button'
+import { popoverClasses } from '@/shared/classes'
+import { Logo } from './logo'
 
-type Props = { datasets: Dataset[]; current: Dataset | undefined }
+export const SiteHeader = ({ search = true }: { search?: boolean }) => (
+  <header className="flex items-center gap-3 border-b border-slate-200 bg-white px-4 py-3 sm:gap-6 sm:px-6">
+    <Link
+      to="/"
+      search={({ dataset, types }) => ({ dataset, types })}
+      className="rounded-md focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-blue-600"
+    >
+      <Logo />
+    </Link>
+    <div className="flex flex-1 justify-end sm:justify-center">{search && <SearchButton />}</div>
+    <LanguageMenu />
+  </header>
+)
 
-export const SiteHeader = ({ datasets, current }: Props) => {
-  const navigate = useNavigate()
-  const select = (dataset: string) =>
-    void navigate({ to: '/', search: (before) => ({ ...before, dataset }), replace: true })
+const SearchButton = () => {
+  const { open } = useSearchDialog()
   return (
-    <header className="border-b border-zinc-200 bg-white">
-      <div className="mx-auto flex max-w-7xl flex-wrap items-center gap-x-6 gap-y-3 px-4 py-3 sm:px-6">
-        <Link
-          to="/"
-          search={({ dataset }) => ({ dataset })}
-          className="flex items-center gap-2 text-lg font-semibold text-zinc-900"
-        >
-          <img src="/favicon.svg" alt="" className="size-7" />
-          tagfacets
-        </Link>
-        <p className="hidden text-sm text-zinc-600 md:block">{m.site_claim()}</p>
-        <div className="ml-auto flex flex-wrap items-center gap-3">
-          <label className="flex items-center gap-2 text-sm text-zinc-600">
-            {m.dataset_label()}
-            <select
-              className="cursor-pointer form-select rounded-md border-zinc-300 py-1.5 text-sm font-medium text-zinc-900 focus:border-blue-700 focus:ring-blue-700"
-              value={current?.id ?? ''}
-              onChange={(event) => select(event.target.value)}
-            >
-              {!current && <option value="">–</option>}
-              {datasets.map(({ id, timestamp }) => (
-                <option key={id} value={id}>
-                  {timestamp === null ? id : `${id} (${formatDay(timestamp)})`}
-                </option>
-              ))}
-            </select>
-          </label>
-          <Segmented
-            label={m.language_label()}
-            options={locales.map((locale) => ({ value: locale, label: locale.toUpperCase() }))}
-            selected={[getLocale()]}
-            onToggle={(locale) => void setLocale(locale)}
-          />
-        </div>
-      </div>
-    </header>
+    <button
+      type="button"
+      onClick={open}
+      aria-label={m.search_open()}
+      className="flex h-10 cursor-pointer items-center gap-2.5 rounded-lg px-3 text-left text-slate-600 hover:bg-slate-200 focus-visible:outline-2 focus-visible:outline-blue-600 sm:w-full sm:max-w-2xl sm:bg-slate-100"
+    >
+      <MagnifyingGlassIcon className="size-5" />
+      <span className="hidden flex-1 truncate text-sm sm:block">{m.search_open()}</span>
+      <kbd className="hidden rounded-sm bg-white px-1.5 py-0.5 font-mono text-xs ring-1 ring-slate-300 md:block">
+        {SHORTCUT}
+      </kbd>
+    </button>
   )
 }
+
+/** Each language in its own words, so that people find theirs. */
+const languageName = (locale: string) =>
+  new Intl.DisplayNames(locale, { type: 'language' }).of(locale) ?? locale
+
+const LanguageMenu = () => (
+  <Menu>
+    <MenuButton aria-label={m.language_label()} className={buttonClasses('quiet')}>
+      <GlobeAltIcon className="size-5" />
+      {getLocale().toUpperCase()}
+    </MenuButton>
+    <MenuItems anchor="bottom end" className={twMerge(popoverClasses, 'p-1')}>
+      {locales.map((locale) => (
+        <MenuItem key={locale}>
+          <button
+            type="button"
+            lang={locale}
+            aria-current={locale === getLocale()}
+            onClick={() => void setLocale(locale)}
+            className="block w-full cursor-pointer rounded-lg px-3 py-2 text-left text-sm aria-current:font-semibold data-focus:bg-blue-50"
+          >
+            {languageName(locale)}
+          </button>
+        </MenuItem>
+      ))}
+    </MenuItems>
+  </Menu>
+)

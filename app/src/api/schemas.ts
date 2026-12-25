@@ -65,7 +65,15 @@ export const keysAnswer = z.object({
   total: z.number(),
   distinct: z.number(),
   keys: z.array(z.object({ key: z.string(), count: z.number(), count_all: z.number() })),
+  /** Objects without any key besides those that the conditions ask for. */
+  no_other_key: z.number(),
 })
+
+const tagCount = z.object({ key: z.string(), value: z.string(), count: z.number() })
+
+export const tagsAnswer = z.object({ total: z.number(), tags: z.array(tagCount) })
+
+export const searchAnswer = z.object({ tags: z.array(tagCount) })
 
 const wikiPage = z.object({ title: z.string(), description: z.string() })
 

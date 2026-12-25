@@ -25,9 +25,13 @@ test('a single text is a list with one entry, and nothing is there twice', () =>
   expect(analysisSearch.parse({ filters: ['a', 'b', 'a'] }).filters).toEqual(['a', 'b'])
 })
 
-test('only combinations with a view of their own remain', () => {
-  const parse = (search: object) => JSON.parse(JSON.stringify(analysisSearch.parse(search)))
-  expect(parse({ cross: 'surface', cells: 'row' })).toEqual({})
-  expect(parse({ by: 'a', cross: 'b', items: true })).toEqual({ by: 'a', cross: 'b' })
-  expect(parse({ by: 'a', items: true, cells: 'x' })).toEqual({ by: 'a', items: true })
+test('groups are lists of conditions, also when a link gives single texts', () => {
+  const groups = [['highway=track'], 'highway=path']
+  expect(analysisSearch.parse({ groups }).groups).toEqual([['highway=track'], ['highway=path']])
+  expect(analysisSearch.parse({ groups: 'highway' }).groups).toBeUndefined()
+})
+
+test('unknown display options fall back to the default', () => {
+  const search = { cells: 'x', next: 'y', items: 'no', bare: 1 }
+  expect(Object.values(analysisSearch.parse(search)).filter(Boolean)).toEqual([])
 })

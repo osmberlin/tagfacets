@@ -13,6 +13,12 @@
 
 `crates/server/src/service.rs` holds every question once, with its parameters and answer. `http.rs` and `mcp.rs` only connect it to the outside. A new question goes into `core/src/query.rs`, then `service.rs`, then one line in each of the two.
 
+## The app
+
+The start page and the four views (`browse`, `table`, `compare`, `history`) have one folder each in `app/src`. They share the search parameters of the root route (`analysis/analysis-search.ts`), so a question survives the change from one view to the next, and every state is a link. `layout/view-page.tsx` is the frame around the views.
+
+The history view asks Taginfo for the development of single tags, directly from the browser and only for the tags it shows. `taginfo/chronology-query.ts` keeps one number per month in the browser's storage for a week.
+
 ## Commands
 
 ```bash
@@ -51,7 +57,7 @@ python scripts/check-items.py http://127.0.0.1:8080 berlin
 
 The app speaks English and German: `app/messages/en.json` and `de.json` have the same keys. Tag names, object types in the API and wiki statuses stay in English.
 
-Every percentage in the app has a hint with one full sentence that names what 100 % is: "Of all 1,000 ways with the tag highway=residential, 20% (200) have the tag surface=asphalt." `app/src/analysis/share-sentence.ts` builds these sentences, `app/src/shared/hint.tsx` shows them on hover, focus and tap. A new percentage needs such a sentence too. A cell of the cross table has one sentence per mode, because the same count is a different share of its row, its column and all objects.
+Every percentage in the app has one full sentence that names what 100 % is: "Of all 1,000 ways with the tag highway=residential, 20% (200) have the tag surface=asphalt." `app/src/analysis/share-sentence.ts` builds these sentences. They stand above a table for the chosen cell, or in a hint (`app/src/shared/hint.tsx`) on hover, focus and tap. A new percentage needs such a sentence too. A cell of the cross table has one sentence per mode, because the same count is a different share of its row, its column and all objects.
 
 ## File format
 

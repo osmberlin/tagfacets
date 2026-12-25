@@ -10,6 +10,8 @@ import {
   keysAnswer,
   matrixAnswer,
   type ObjectType,
+  searchAnswer,
+  tagsAnswer,
 } from './schemas'
 
 /** Which objects a question is about. */
@@ -80,3 +82,15 @@ export const matrixQuery = (
 
 export const keysQuery = (selection: Selection, options: { limit: number; text?: string }) =>
   question('keys', keysAnswer, selection, { text: '', ...options })
+
+/** The most frequent tags on the objects, besides the keys that the conditions ask for. */
+export const tagsQuery = (selection: Selection, options: { limit: number }) =>
+  question('tags', tagsAnswer, selection, options)
+
+/** Tags of any key whose value contains a text, in the whole dataset. */
+export const searchQuery = (dataset: string, options: { text: string; limit: number }) =>
+  queryOptions({
+    queryKey: ['search', dataset, options],
+    queryFn: ({ signal }) => get('search', searchAnswer, { dataset, ...options }, signal),
+    placeholderData: keepPreviousData,
+  })

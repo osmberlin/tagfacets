@@ -13,7 +13,7 @@ import {
 } from '@/filter/filter'
 import * as m from '@/paraglide/messages'
 import { Button } from '@/shared/button'
-import { inputClasses } from '@/shared/classes'
+import { checkboxClasses, inputClasses } from '@/shared/classes'
 import { formatCount } from '@/shared/format'
 import { KeyList } from './key-list'
 
@@ -21,17 +21,26 @@ type AddProps = {
   selection: Selection
   /** `replaced` is the position of the condition that the new one stands for. */
   onApply: (filter: Filter, replaced?: number) => void
+  /** Conditions to choose from, if not all make sense. */
+  kinds?: readonly FilterKind[]
 }
 
 /** First choose a key, then the condition on it. Continues a condition the key already has. */
-export const AddFilter = ({ selection, onApply }: AddProps) => {
+export const AddFilter = ({ selection, onApply, kinds }: AddProps) => {
   const [key, setKey] = useState<string>()
   if (key === undefined) return <KeyList selection={selection} onSelect={setKey} />
   const at = mainFilterOn(selection.filters, key)
   const existing = selection.filters[at]
   if (!existing) {
     const initial: Filter = { key, kind: 'in', values: [] }
-    return <FilterEditor initial={initial} selection={selection} onApply={onApply} />
+    return (
+      <FilterEditor
+        initial={initial}
+        selection={selection}
+        onApply={onApply}
+        {...(kinds && { kinds })}
+      />
+    )
   }
   const others = { ...selection, filters: selection.filters.filter((_, i) => i !== at) }
   return (
@@ -44,9 +53,11 @@ type EditorProps = {
   /** The question without this condition, for the counts next to the values. */
   selection: Selection
   onApply: (filter: Filter) => void
+  kinds?: readonly FilterKind[]
 }
 
-export const FilterEditor = ({ initial, selection, onApply }: EditorProps) => {
+export const FilterEditor = (props: EditorProps) => {
+  const { initial, selection, onApply, kinds = filterKinds } = props
   const { key } = initial
   const [kind, setKind] = useState<FilterKind>(initial.kind)
   const [values, setValues] = useState(initial.values)
@@ -82,7 +93,7 @@ export const FilterEditor = ({ initial, selection, onApply }: EditorProps) => {
           if (next) changeKind(next)
         }}
       >
-        {filterKinds.map((option) => (
+        {kinds.map((option) => (
           <option key={option} value={option}>
             {kindLabel(option)}
           </option>
@@ -107,7 +118,7 @@ export const FilterEditor = ({ initial, selection, onApply }: EditorProps) => {
             value={values[0] ?? ''}
             onChange={(event) => setValues([event.target.value])}
           />
-          <p className="text-xs text-zinc-600">
+          <p className="text-xs text-slate-600">
             {kind === 'item' ? m.filter_item_hint() : m.filter_contains_hint()}
           </p>
         </>
@@ -164,10 +175,10 @@ const ValuePicker = ({ filterKey, selection, picked, onChange, autoFocus }: Pick
       <ul className={twJoin('max-h-64 overflow-y-auto', isPlaceholderData && 'opacity-50')}>
         {options.map(({ value, count }) => (
           <li key={value}>
-            <label className="flex cursor-pointer items-center gap-2 rounded-md px-1 py-1 text-sm hover:bg-zinc-50">
+            <label className="flex cursor-pointer items-center gap-2 rounded-md px-1 py-1 text-sm hover:bg-slate-50">
               <input
                 type="checkbox"
-                className="form-checkbox rounded-sm border-zinc-400 text-blue-700 focus:ring-blue-700"
+                className={checkboxClasses}
                 checked={picked.includes(value)}
                 onChange={() =>
                   onChange(
@@ -181,13 +192,13 @@ const ValuePicker = ({ filterKey, selection, picked, onChange, autoFocus }: Pick
                 {valueLabel(value)}
               </span>
               {count !== undefined && (
-                <span className="text-zinc-600 tabular-nums">{formatCount(count)}</span>
+                <span className="text-slate-600 tabular-nums">{formatCount(count)}</span>
               )}
             </label>
           </li>
         ))}
         {data && options.length === 0 && (
-          <li className="py-2 text-sm text-zinc-600">{m.nothing_found()}</li>
+          <li className="py-2 text-sm text-slate-600">{m.nothing_found()}</li>
         )}
       </ul>
     </>

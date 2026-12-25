@@ -1,47 +1,19 @@
 {
   "$schema": "https://inlang.com/schema/inlang-message-format",
-  "site_claim": "Count any combination of OpenStreetMap tags",
-  "dataset_label": "Data",
+  "dataset_label": "Region",
   "language_label": "Language",
   "footer_data": "Data:",
   "load_error_title": "The data did not load",
   "load_error_body": "The server did not answer as expected. Reload the page to try again.",
   "not_found_title": "This page does not exist",
-  "not_found_back": "Go to the analysis",
+  "not_found_back": "Go to the start page",
   "query_error": "This question got no answer:",
-  "question_title": "Objects with",
-  "total_title": "Result",
-  "total_all": "objects have tags",
-  "total_matching": [
-    {
-      "declarations": [
-        "input n",
-        "input count",
-        "local nPlural = n: plural",
-        "local countPlural = count: plural"
-      ],
-      "selectors": ["nPlural", "countPlural"],
-      "match": {
-        "nPlural=one, countPlural=one": "object matches this condition",
-        "nPlural=one, countPlural=other": "object matches all {count} conditions",
-        "nPlural=other, countPlural=one": "objects match this condition",
-        "nPlural=other, countPlural=other": "objects match all {count} conditions"
-      }
-    }
-  ],
-  "show_on_map": "See examples in Overpass Turbo",
+  "show_on_map": "On the map",
   "type_nodes": "nodes",
   "type_ways": "ways",
   "type_relations": "relations",
-  "types_label": "Object types",
-  "examples_title": "Try:",
-  "example_tracks": "Surface of tracks",
-  "example_cycleways": "Cycleways: surface and smoothness",
-  "example_signs": "Traffic signs on ways",
-  "example_missing": "Residential streets without a speed limit",
-  "filter_add": "Add condition",
+  "types_label": "Which objects?",
   "filter_apply": "Apply",
-  "filter_remove": "Remove {filter}",
   "filter_kind_label": "Kind of condition",
   "filter_exists": "is set",
   "filter_missing": "is missing",
@@ -56,79 +28,9 @@
   "value_empty": "(empty)",
   "values_and_more": "{shown} and {more} more",
   "nothing_found": "Nothing found",
-  "show_more": "Show more",
-  "split_title": "Split by key",
-  "split_by": "Split by {key}",
-  "split_choose": "Choose a key",
-  "split_empty": "Choose a key to see its values on these objects. The list of keys next to it works too.",
-  "split_items": "Split lists in values",
-  "cross_choose": "Add a second key",
-  "cross_remove": "Remove the second key",
+  "split_by": "split by",
   "cross_caption": "{row} by {column}",
-  "breakdown_sentence": [
-    {
-      "declarations": [
-        "input count",
-        "input total",
-        "input share",
-        "input key",
-        "input distinct",
-        "input n",
-        "local nPlural = n: plural"
-      ],
-      "selectors": ["nPlural"],
-      "match": {
-        "nPlural=one": "{count} of {total} objects ({share}) have the key {key}, all with the same value.",
-        "nPlural=other": "{count} of {total} objects ({share}) have the key {key}, with {distinct} different values."
-      }
-    }
-  ],
-  "items_sentence": [
-    {
-      "declarations": [
-        "input count",
-        "input total",
-        "input share",
-        "input key",
-        "input distinct",
-        "input n",
-        "local nPlural = n: plural"
-      ],
-      "selectors": ["nPlural"],
-      "match": {
-        "nPlural=one": "{count} of {total} objects ({share}) have the key {key}, with one entry.",
-        "nPlural=other": "{count} of {total} objects ({share}) have the key {key}, with {distinct} different entries. An object counts once for each of its entries, so the shares can add up to more than 100%."
-      }
-    }
-  ],
-  "other_values": [
-    {
-      "declarations": ["input n", "input count", "local nPlural = n: plural"],
-      "selectors": ["nPlural"],
-      "match": {
-        "nPlural=one": "1 other value",
-        "nPlural=other": "{count} other values"
-      }
-    }
-  ],
   "without_key": "without {key}",
-  "add_filter_title": "Only objects with {filter}",
-  "value_heading": "Value",
-  "item_heading": "Entry",
-  "key_heading": "Key",
-  "count_heading": "Objects",
-  "keys_title": "Keys on these objects",
-  "keys_sentence": [
-    {
-      "declarations": ["input n", "input distinct", "local nPlural = n: plural"],
-      "selectors": ["nPlural"],
-      "match": {
-        "nPlural=one": "One key occurs.",
-        "nPlural=other": "{distinct} different keys occur."
-      }
-    }
-  ],
-  "keys_split": "Split by {key}",
   "cells_label": "Show in the table",
   "cells_count": "Count",
   "cells_row": "Row = 100%",
@@ -153,9 +55,6 @@
   "unknown_dataset": "There is no data for “{id}” here",
   "unknown_dataset_choose": "Choose one of these datasets for the same question:",
   "list_ends": "The list ends after the {count} most frequent entries. Add a condition to see others.",
-  "without_key_title": "Only objects without {key}",
-  "item_title": "Only objects with {item} in {key}",
-  "cross_by": "Second key: {key}",
   "unknown_keys": "No object in this data has the key {keys}.",
   "share_sentence": [
     {
@@ -177,7 +76,7 @@
   "share_within_key": "Counting only the {count} with the key {key}, it is {share}.",
   "share_less_than": "less than {share}",
   "share_more_than": "more than {share}",
-  "group": "{count} {noun} {which}",
+  "group": "{objects} {which}",
   "group_noun": [
     {
       "declarations": ["input n", "local nPlural = n: plural"],
@@ -227,21 +126,187 @@
   "with_text": "with the text “{text}” in {key}",
   "with_item": "with the entry {item} in {key}",
   "with_empty": "with an empty value for {key}",
-  "with_rest": "with a rarer value for {key}",
+  "with_rest": "with another value for {key} than those shown",
   "without": "without the key {key}",
   "have_key": "the key {key}",
   "have_tag": "the tag {tag}",
   "have_item": "the entry {item} in {key}",
   "have_empty": "an empty value for {key}",
-  "have_rest": "a rarer value for {key}",
+  "have_rest": "another value for {key} than those shown",
   "have_none": "no key {key}",
   "values_more": "{count} more",
   "table_of": "The whole table counts {group}.",
-  "is_whole_row": "In this row, these {count} are the 100%.",
-  "is_whole_column": "In this column, these {count} are the 100%.",
-  "cells_explain_count": "Each cell counts the objects that match both its row and its column. The darker, the larger the share of the row.",
-  "cells_explain_row": "Every row adds up to 100%.",
-  "cells_explain_column": "Every column adds up to 100%.",
-  "for_example": "For example:",
-  "click_to": "Click: {action}"
+  "type_all": "objects",
+  "views_label": "Views",
+  "view_browse": "Browse",
+  "view_table": "Cross table",
+  "view_compare": "Compare",
+  "view_history": "History",
+  "intro_label": "About this view",
+  "intro_close": "Got it",
+  "heading_in": "in",
+  "heading_with": "with",
+  "heading_compared": "compared by",
+  "condition": "Condition",
+  "remove": "Remove {name}",
+  "footer_date": "as of {date}",
+  "loading": "Loading …",
+  "close": "Close",
+  "open": "Open",
+  "back": "Back",
+  "and": "and",
+  "tag": "Tag",
+  "tags": "Tags",
+  "keys": "Keys",
+  "areas": "Regions",
+  "area": "Region",
+  "have_nothing_else": "no other tag",
+  "no_other_tag": "no other tag",
+  "intro_browse_title": "What goes with a tag?",
+  "intro_browse_text": "Here you find out step by step which keys and values occur together. Click from left to right: a key, one of its values, the next key. Each column only counts the objects you have chosen so far. “Tags” lists whole tags at once, the most frequent one first. On the right you read what your choice means.",
+  "intro_table_title": "Do two keys fit together?",
+  "intro_table_text": "Here you check which values occur together, for example whether the surface fits the grade of a track. Choose one key for the rows and one for the columns in the list. The darker a cell, the more frequent the combination. Click on a cell, and the sentence above the table says what its number means.",
+  "intro_compare_title": "How do groups differ?",
+  "intro_compare_text": "Here you put several groups side by side, for example tracks, paths and cycleways, or the same question in several regions. You see where mappers often set a key and where it is missing. Each group counts as 100% of its own, so you can compare large and small groups directly. The highest value of a row is bold.",
+  "intro_history_title": "How has a combination developed?",
+  "intro_history_text": "Here you see whether a tag is set more often, whether one value replaces another and how many objects still lack the information. The upper part shows your selection in the states of the data we have, the lower part compares single tags worldwide.",
+  "start_title": "Which tags occur together?",
+  "start_text": "Pick a tag from OpenStreetMap and see what mappers add to it, what is missing and where that differs.",
+  "start_with_all": "You start with all",
+  "start_keys": "Or begin with a frequent key",
+  "start_keys_note": "Share of all {count} {noun}. There are {keys} keys in total.",
+  "start_questions": "Four questions you can answer here",
+  "question_browse": "Which surface do tracks have?",
+  "question_browse_note": "Of {count} ways with highway=track",
+  "question_table": "Does the surface fit the grade?",
+  "question_table_note": "surface and tracktype 1 to 5 on highway=track",
+  "question_compare": "Where is the surface missing most often?",
+  "question_compare_note": "Share of ways without surface, by value of highway",
+  "question_history": "How quickly did streets become complete?",
+  "question_history_note": "Share without surface on highway=residential in {region}",
+  "question_worldwide": "Which value for crossings has prevailed?",
+  "question_worldwide_note": "Worldwide since 2007, with numbers from Taginfo",
+  "search_open": "Search for a key, value or combination",
+  "search_placeholder": "Key, value or combination, for example track gravel",
+  "search_help": "Write one word or up to three, in any order: part of a key, of a value or a whole tag such as highway=track.",
+  "search_together": "As a combination",
+  "search_tags": "Tags with “{text}”, all objects",
+  "search_keys": "Keys with “{text}”",
+  "these_also_have": "Also on these {noun}",
+  "to_comparison": "Compare",
+  "next_step": "Added to that",
+  "next_step_label": "What to list",
+  "on_all": "share of all {noun}",
+  "on_count": "on {count} {noun}",
+  "on_count_with_key": "of {count} {noun} with this key",
+  "values_of": "Values of {key}",
+  "items_label": "How to count lists in values",
+  "items_whole": "Whole",
+  "items_single": "Single",
+  "more_tags": "More tags",
+  "choose_key": "Choose a key to see its values here.",
+  "details_label": "What your choice means",
+  "details_empty": "Choose a key on the left, then one of its values. Here you then read what the numbers mean.",
+  "with_that": "Together with {key}",
+  "missing_title": "What “missing” can mean",
+  "missing_unmapped": "Not mapped yet:",
+  "missing_unmapped_text": "nobody has looked it up so far.",
+  "missing_implied": "Goes without saying:",
+  "missing_implied_text": "another tag already implies it, so mappers leave it out.",
+  "missing_unfit": "Does not apply:",
+  "missing_unfit_text": "the key makes no sense on this object.",
+  "instead_they_have": "What is on these {noun} instead",
+  "probably_unmapped": "{share} of them have nothing besides {conditions}. There, {key} is most likely just not mapped yet.",
+  "bare_text": "These objects were drawn but not described any further. Many of them in one place usually mean that nobody has worked on the details there yet.",
+  "compare_areas": "Compare regions",
+  "go_on": "Go on with this",
+  "as_table": "As a cross table",
+  "show_on_map_title": "See examples in Overpass Turbo",
+  "rows": "Rows",
+  "columns": "Columns",
+  "swap": "Swap rows and columns",
+  "fields_title": "Choose keys",
+  "fields_text": "How many of the selected {noun} have the key",
+  "as_rows": "{key} as rows",
+  "as_columns": "{key} as columns",
+  "table_empty": "These objects have fewer than two other keys, so there is nothing to cross.",
+  "per_column": "Per column",
+  "per_row": "Per row",
+  "legend_row": "Share of the row",
+  "legend_column": "Share of the column",
+  "legend_range": "from 0 to 100%",
+  "browse_these": "Browse these {noun}",
+  "see_history": "See the history",
+  "compare_by": "Compare by",
+  "compare_caption": "Share of the objects in each group that have a key or a value",
+  "compare_keys_title": "Which keys are set?",
+  "compare_keys_text": "Click on a key to compare its values below.",
+  "compare_no_groups": "Add a group to compare it with others.",
+  "compare_no_areas": "Add a region to compare it with others.",
+  "show_more_keys": "More keys",
+  "show_values_of": "Compare the values of {key}",
+  "group_add": "Group",
+  "versus_group": "For {group} it is {share}.",
+  "versus_area": "In {area} it is {share}.",
+  "about_area": "In {area}: {sentence}",
+  "no_is_not_missing": "“Missing” is not “no”: of the objects that have the key, so many say no: {shares}.",
+  "states_title": "Your combination over time",
+  "states_only_one": "So far there is only one state of the data for {region}, from {date}. This chart needs a second, older one. The development of single tags worldwide is below.",
+  "states_note": "100% are all selected {noun} in the respective state. There are {count} states of the data, joined by straight lines.",
+  "other_key": "Other key",
+  "at_date": "{date}: {sentence}",
+  "at_other_date": "{date}: {share}.",
+  "worldwide_title": "Single tags worldwide",
+  "worldwide_source": "From Taginfo, only loaded for the tags shown.",
+  "worldwide_until": "As of {date}.",
+  "worldwide_tags": "Tags to show",
+  "worldwide_empty": "Add a tag to see how its use has developed.",
+  "worldwide_error": "no answer",
+  "values_of_key": "Values of {key}",
+  "scale_label": "Scale",
+  "scale_shared": "Shared scale",
+  "scale_own": "Own scales",
+  "scale_shared_note": "All lines share one scale. The top is {count} objects.",
+  "scale_own_note": "Each line reaches the top at its own highest count. Compare the shapes, not the heights.",
+  "chart_month": "Month in the chart",
+  "today_and_change": "today, ± 12 months",
+  "tag_add": "Tag",
+  "more_keys": [
+    {
+      "declarations": ["input n", "input count", "local nPlural = n: plural"],
+      "selectors": ["nPlural"],
+      "match": {
+        "nPlural=one": "1 more key",
+        "nPlural=other": "{count} more keys"
+      }
+    }
+  ],
+  "more_values": [
+    {
+      "declarations": ["input n", "input count", "local nPlural = n: plural"],
+      "selectors": ["nPlural"],
+      "match": {
+        "nPlural=one": "1 more value",
+        "nPlural=other": "{count} more values"
+      }
+    }
+  ],
+  "have_it": [
+    {
+      "declarations": [
+        "input n",
+        "input count",
+        "input total",
+        "input noun",
+        "local nPlural = n: plural"
+      ],
+      "selectors": ["nPlural"],
+      "match": {
+        "nPlural=one": "{count} of {total} {noun} has it",
+        "nPlural=other": "{count} of {total} {noun} have it"
+      }
+    }
+  ],
+  "no_objects": "No object matches these conditions.",
+  "share_of": "Share of the {group}"
 }

@@ -12,8 +12,8 @@ export const KeyDocs = ({ name }: { name: string }) => {
   const page = data?.key && wikiPage(data.key)
   if (!data?.key || !page) return null
   return (
-    <p className="mb-2 text-sm text-zinc-600">
-      <span className="font-mono font-medium text-zinc-800">{name}</span>{' '}
+    <p className="mb-2 text-sm text-slate-600">
+      <span className="font-mono font-medium text-slate-800">{name}</span>{' '}
       {data.key.status && <StatusBadge entry={data.key} />} {page.description}{' '}
       {data.key.projects > 0 && m.used_by_projects(counted(data.key.projects))}{' '}
       <a

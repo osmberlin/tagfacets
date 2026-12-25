@@ -4,7 +4,11 @@ Count any combination of OpenStreetMap tags, exactly and in milliseconds.
 
 Taginfo tells you how often a tag is used and which two tags occur together. tagfacets answers the next question: _of all tracks with `tracktype=grade2`, how many have which `surface`, and how many have none?_ With any number of conditions, for any key, without a list of prepared themes.
 
-- **Web app** in English and German: conditions, split by a key, cross table of two keys, keys that occur together. Every view is a link.
+- **Web app** in English and German. Every view is a link.
+  - _Browse_: from a key to its values to the next key, with everything that is missing
+  - _Cross table_: which values of two keys occur together
+  - _Compare_: groups of objects or regions side by side
+  - _History_: a combination in several states of the data, single tags worldwide with numbers from Taginfo
 - **HTTP API** and **MCP server** with the same questions, for scripts and AI clients: [docs/api.md](docs/api.md)
 - **One program, one file per region.** No database server.
 

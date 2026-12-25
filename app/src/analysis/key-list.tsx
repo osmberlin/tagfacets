@@ -45,12 +45,12 @@ export const KeyList = ({ selection, onSelect }: Props) => {
               className="flex w-full cursor-pointer justify-between gap-3 rounded-md px-2 py-1.5 text-left text-sm hover:bg-blue-50 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-blue-700"
             >
               <span className="min-w-0 truncate font-mono">{key}</span>
-              <span className="text-zinc-600 tabular-nums">{formatCount(count)}</span>
+              <span className="text-slate-600 tabular-nums">{formatCount(count)}</span>
             </button>
           </li>
         ))}
         {data && keys.length === 0 && (
-          <li className="px-2 py-1.5 text-sm text-zinc-600">{m.nothing_found()}</li>
+          <li className="px-2 py-1.5 text-sm text-slate-600">{m.nothing_found()}</li>
         )}
       </ul>
     </form>
