@@ -28,7 +28,7 @@ Ways without any tag besides the one in the first column:
 | `highway=cycleway`    | 3.4 %                | 0.3 %               |
 | `highway=residential` | 1.1 %                | < 0.1 %             |
 
-Counted with a prototype; the Berlin numbers match a count with DuckDB.
+The app shows these numbers as "no other tag". They match a count with DuckDB for Berlin.
 
 ## What it means for tagfacets
 
@@ -37,10 +37,10 @@ Counted with a prototype; the Berlin numbers match a count with DuckDB.
 | Share of missing values       | Done: every split and cross table counts them.                                                                                                         |
 | Distribution in an area       | Done per dataset.                                                                                                                                      |
 | Rarely used tags              | Done: every key and value comes with its count in the selection.                                                                                       |
-| No other tag                  | Planned: a row of its own in lists and comparisons.                                                                                                    |
-| Tag tree                      | Planned, in another form: the columns for browsing already are a tree. They get a list of whole tags, the most frequent first.                         |
-| Several meanings of "missing" | Planned: an explanation next to the number, with what these objects carry instead. We do not guess which meaning applies.                              |
-| Same question elsewhere       | Planned: compare datasets side by side.                                                                                                                |
+| No other tag                  | Done: a row of its own in lists and comparisons.                                                                                                       |
+| Tag tree                      | Done, in another form: the columns for browsing are a tree, with keys or whole tags as the next step, the most frequent first.                         |
+| Several meanings of "missing" | Done: an explanation next to the number, with what these objects carry instead. We do not guess which meaning applies.                                 |
+| Same question elsewhere       | Done: the comparison puts datasets side by side.                                                                                                       |
 | Machine-readable meaning      | Planned in part: the wiki lists implied tags for some values, for example `oneway=yes` for `highway=motorway`. For `lit` and `crossing` it lists none. |
-| Districts, own areas          | Not planned: a dataset is a whole extract, usually a country.                                                                                  |
+| Districts, own areas          | Not planned: a dataset is a whole extract, usually a country.                                                                                          |
 | Selection on a map            | Only as a link to Overpass: the index holds no coordinates.                                                                                            |
