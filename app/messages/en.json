@@ -97,7 +97,7 @@
       "selectors": ["nPlural"],
       "match": {
         "nPlural=one": "{count} of {total} objects ({share}) have the key {key}, with one entry.",
-        "nPlural=other": "{count} of {total} objects ({share}) have the key {key}, with {distinct} different entries. An object counts once for each of its entries."
+        "nPlural=other": "{count} of {total} objects ({share}) have the key {key}, with {distinct} different entries. An object counts once for each of its entries, so the shares can add up to more than 100%."
       }
     }
   ],
@@ -130,27 +130,9 @@
   ],
   "keys_split": "Split by {key}",
   "cells_label": "Show in the table",
-  "cells_count": "Objects",
-  "cells_row": "% of row",
-  "cells_column": "% of column",
-  "cell_sentence": [
-    {
-      "declarations": [
-        "input n",
-        "input count",
-        "input row",
-        "input column",
-        "input rowShare",
-        "input columnShare",
-        "local nPlural = n: plural"
-      ],
-      "selectors": ["nPlural"],
-      "match": {
-        "nPlural=one": "1 object has {row} and {column}. That is {rowShare} of the row and {columnShare} of the column.",
-        "nPlural=other": "{count} objects have {row} and {column}. That is {rowShare} of the row and {columnShare} of the column."
-      }
-    }
-  ],
+  "cells_count": "Count",
+  "cells_row": "Row = 100%",
+  "cells_column": "Column = 100%",
   "bucket_other": "other values",
   "bucket_missing": "missing",
   "sum": "Total",
@@ -175,9 +157,91 @@
   "item_title": "Only objects with {item} in {key}",
   "cross_by": "Second key: {key}",
   "unknown_keys": "No object in this data has the key {keys}.",
-  "has_no_key": "no {key}",
-  "has_other_value": "another value for {key}",
-  "has_empty_value": "an empty value for {key}",
-  "cell_hint_row": "Rows show {row}, columns show {column}. The darker a cell, the larger its share of the row.",
-  "cell_hint_column": "Rows show {row}, columns show {column}. The darker a cell, the larger its share of the column."
+  "share_sentence": [
+    {
+      "declarations": [
+        "input n",
+        "input group",
+        "input share",
+        "input count",
+        "input what",
+        "local nPlural = n: plural"
+      ],
+      "selectors": ["nPlural"],
+      "match": {
+        "nPlural=one": "Of only {group}, {share} ({count}) have {what}.",
+        "nPlural=other": "Of all {group}, {share} ({count}) have {what}."
+      }
+    }
+  ],
+  "share_within_key": "Counting only the {count} with the key {key}, it is {share}.",
+  "share_less_than": "less than {share}",
+  "share_more_than": "more than {share}",
+  "group": "{count} {noun} {which}",
+  "group_noun": [
+    {
+      "declarations": ["input n", "local nPlural = n: plural"],
+      "selectors": ["nPlural"],
+      "match": {
+        "nPlural=one": "object",
+        "nPlural=other": "objects"
+      }
+    }
+  ],
+  "group_node": [
+    {
+      "declarations": ["input n", "local nPlural = n: plural"],
+      "selectors": ["nPlural"],
+      "match": {
+        "nPlural=one": "node",
+        "nPlural=other": "nodes"
+      }
+    }
+  ],
+  "group_way": [
+    {
+      "declarations": ["input n", "local nPlural = n: plural"],
+      "selectors": ["nPlural"],
+      "match": {
+        "nPlural=one": "way",
+        "nPlural=other": "ways"
+      }
+    }
+  ],
+  "group_relation": [
+    {
+      "declarations": ["input n", "local nPlural = n: plural"],
+      "selectors": ["nPlural"],
+      "match": {
+        "nPlural=one": "relation",
+        "nPlural=other": "relations"
+      }
+    }
+  ],
+  "with_tags": "with tags",
+  "with_conditions": "in your selection ({count} conditions)",
+  "with_key": "with the key {key}",
+  "with_tag": "with the tag {tag}",
+  "with_one_of": "with {key} = {values}",
+  "with_none_of": "with a value for {key} other than {values}",
+  "with_text": "with the text “{text}” in {key}",
+  "with_item": "with the entry {item} in {key}",
+  "with_empty": "with an empty value for {key}",
+  "with_rest": "with a rarer value for {key}",
+  "without": "without the key {key}",
+  "have_key": "the key {key}",
+  "have_tag": "the tag {tag}",
+  "have_item": "the entry {item} in {key}",
+  "have_empty": "an empty value for {key}",
+  "have_rest": "a rarer value for {key}",
+  "have_none": "no key {key}",
+  "values_more": "{count} more",
+  "table_of": "The whole table counts {group}.",
+  "is_whole_row": "In this row, these {count} are the 100%.",
+  "is_whole_column": "In this column, these {count} are the 100%.",
+  "cells_explain_count": "Each cell counts the objects that match both its row and its column. The darker, the larger the share of the row.",
+  "cells_explain_row": "Every row adds up to 100%.",
+  "cells_explain_column": "Every column adds up to 100%.",
+  "for_example": "For example:",
+  "click_to": "Click: {action}"
 }

@@ -7,8 +7,6 @@ import { Stale } from './panel'
 type Props = React.ComponentProps<typeof BarTable> & {
   /** What the list shows, in words. */
   sentence: string
-  /** The numbers still belong to the previous question. */
-  stale: boolean
   /** Entries in the list and entries there are. */
   listed: number
   distinct: number
@@ -17,8 +15,8 @@ type Props = React.ComponentProps<typeof BarTable> & {
 }
 
 /** A sentence, a bar table and the way to see more of it. */
-export const BarResult = ({ sentence, stale, listed, distinct, more, ...table }: Props) => (
-  <Stale when={stale}>
+export const BarResult = ({ sentence, listed, distinct, more, ...table }: Props) => (
+  <Stale when={table.stale}>
     <p className="mb-3 text-sm text-zinc-700">{sentence}</p>
     <BarTable {...table} />
     {distinct > listed &&

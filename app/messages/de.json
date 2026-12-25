@@ -97,7 +97,7 @@
       "selectors": ["nPlural"],
       "match": {
         "nPlural=one": "{count} von {total} Objekten ({share}) haben den Key {key}, mit einem einzigen Eintrag.",
-        "nPlural=other": "{count} von {total} Objekten ({share}) haben den Key {key}, mit {distinct} verschiedenen Einträgen. Ein Objekt zählt für jeden seiner Einträge einmal."
+        "nPlural=other": "{count} von {total} Objekten ({share}) haben den Key {key}, mit {distinct} verschiedenen Einträgen. Ein Objekt zählt für jeden seiner Einträge einmal, deshalb können die Anteile zusammen mehr als 100 % ergeben."
       }
     }
   ],
@@ -130,27 +130,9 @@
   ],
   "keys_split": "Nach {key} aufteilen",
   "cells_label": "Anzeige in der Tabelle",
-  "cells_count": "Objekte",
-  "cells_row": "% der Zeile",
-  "cells_column": "% der Spalte",
-  "cell_sentence": [
-    {
-      "declarations": [
-        "input n",
-        "input count",
-        "input row",
-        "input column",
-        "input rowShare",
-        "input columnShare",
-        "local nPlural = n: plural"
-      ],
-      "selectors": ["nPlural"],
-      "match": {
-        "nPlural=one": "1 Objekt hat {row} und {column}. Das sind {rowShare} der Zeile und {columnShare} der Spalte.",
-        "nPlural=other": "{count} Objekte haben {row} und {column}. Das sind {rowShare} der Zeile und {columnShare} der Spalte."
-      }
-    }
-  ],
+  "cells_count": "Anzahl",
+  "cells_row": "Zeile = 100 %",
+  "cells_column": "Spalte = 100 %",
   "bucket_other": "andere Werte",
   "bucket_missing": "fehlt",
   "sum": "Summe",
@@ -175,9 +157,91 @@
   "item_title": "Nur Objekte mit {item} in {key}",
   "cross_by": "Zweiter Key: {key}",
   "unknown_keys": "Kein Objekt in diesen Daten hat den Key {keys}.",
-  "has_no_key": "kein {key}",
-  "has_other_value": "einen anderen Wert für {key}",
-  "has_empty_value": "einen leeren Wert für {key}",
-  "cell_hint_row": "Zeilen zeigen {row}, Spalten zeigen {column}. Je dunkler ein Feld, desto größer sein Anteil an der Zeile.",
-  "cell_hint_column": "Zeilen zeigen {row}, Spalten zeigen {column}. Je dunkler ein Feld, desto größer sein Anteil an der Spalte."
+  "share_sentence": [
+    {
+      "declarations": [
+        "input n",
+        "input group",
+        "input share",
+        "input count",
+        "input what",
+        "local nPlural = n: plural"
+      ],
+      "selectors": ["nPlural"],
+      "match": {
+        "nPlural=one": "Von nur {group} haben {share} ({count}) {what}.",
+        "nPlural=other": "Von allen {group} haben {share} ({count}) {what}."
+      }
+    }
+  ],
+  "share_within_key": "Zählt man nur die {count} mit dem Key {key}, sind es {share}.",
+  "share_less_than": "weniger als {share}",
+  "share_more_than": "mehr als {share}",
+  "group": "{count} {noun} {which}",
+  "group_noun": [
+    {
+      "declarations": ["input n", "local nPlural = n: plural"],
+      "selectors": ["nPlural"],
+      "match": {
+        "nPlural=one": "Objekt",
+        "nPlural=other": "Objekten"
+      }
+    }
+  ],
+  "group_node": [
+    {
+      "declarations": ["input n", "local nPlural = n: plural"],
+      "selectors": ["nPlural"],
+      "match": {
+        "nPlural=one": "Node",
+        "nPlural=other": "Nodes"
+      }
+    }
+  ],
+  "group_way": [
+    {
+      "declarations": ["input n", "local nPlural = n: plural"],
+      "selectors": ["nPlural"],
+      "match": {
+        "nPlural=one": "Way",
+        "nPlural=other": "Ways"
+      }
+    }
+  ],
+  "group_relation": [
+    {
+      "declarations": ["input n", "local nPlural = n: plural"],
+      "selectors": ["nPlural"],
+      "match": {
+        "nPlural=one": "Relation",
+        "nPlural=other": "Relationen"
+      }
+    }
+  ],
+  "with_tags": "mit Tags",
+  "with_conditions": "aus deiner Auswahl ({count} Bedingungen)",
+  "with_key": "mit dem Key {key}",
+  "with_tag": "mit dem Tag {tag}",
+  "with_one_of": "mit {key} = {values}",
+  "with_none_of": "mit einem anderen Wert für {key} als {values}",
+  "with_text": "mit dem Text „{text}“ in {key}",
+  "with_item": "mit dem Eintrag {item} in {key}",
+  "with_empty": "mit leerem Wert für {key}",
+  "with_rest": "mit einem selteneren Wert für {key}",
+  "without": "ohne den Key {key}",
+  "have_key": "den Key {key}",
+  "have_tag": "den Tag {tag}",
+  "have_item": "den Eintrag {item} in {key}",
+  "have_empty": "einen leeren Wert für {key}",
+  "have_rest": "einen selteneren Wert für {key}",
+  "have_none": "keinen Key {key}",
+  "values_more": "{count} weitere",
+  "table_of": "Die ganze Tabelle besteht aus {group}.",
+  "is_whole_row": "In dieser Zeile sind diese {count} die 100 %.",
+  "is_whole_column": "In dieser Spalte sind diese {count} die 100 %.",
+  "cells_explain_count": "Jedes Feld zählt die Objekte, auf die Zeile und Spalte zutreffen. Je dunkler, desto größer der Anteil an der Zeile.",
+  "cells_explain_row": "Jede Zeile ergibt zusammen 100 %.",
+  "cells_explain_column": "Jede Spalte ergibt zusammen 100 %.",
+  "for_example": "Zum Beispiel:",
+  "click_to": "Klick: {action}"
 }

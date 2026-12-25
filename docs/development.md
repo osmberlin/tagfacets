@@ -51,6 +51,8 @@ python scripts/check-items.py http://127.0.0.1:8080 berlin
 
 The app speaks English and German: `app/messages/en.json` and `de.json` have the same keys. Tag names, object types in the API and wiki statuses stay in English.
 
+Every percentage in the app has a hint with one full sentence that names what 100 % is: "Of all 1,000 ways with the tag highway=residential, 20% (200) have the tag surface=asphalt." `app/src/analysis/share-sentence.ts` builds these sentences, `app/src/shared/hint.tsx` shows them on hover, focus and tap. A new percentage needs such a sentence too. A cell of the cross table has one sentence per mode, because the same count is a different share of its row, its column and all objects.
+
 ## File format
 
 `FORMAT_VERSION` in `crates/core/src/index.rs` goes up with every change of the layout. There is no migration; indexes are rebuilt from the PBF.

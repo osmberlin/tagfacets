@@ -4,6 +4,7 @@ import * as m from '@/paraglide/messages'
 import { formatCount } from '@/shared/format'
 import { BarResult } from './bar-result'
 import { ErrorNote, Panel } from './panel'
+import { shareSentence } from './share-sentence'
 import { useAnalysis } from './use-analysis'
 import { useLimit } from './use-limit'
 
@@ -33,6 +34,14 @@ export const KeysPanel = () => {
             id: key,
             label: key,
             count,
+            explanation: [
+              shareSentence({
+                selection,
+                total: data.total,
+                count,
+                has: [{ key, kind: 'exists' }],
+              }),
+            ],
             action: {
               title: m.keys_split({ key }),
               run: () => update({ by: key, cross: undefined, items: undefined }),

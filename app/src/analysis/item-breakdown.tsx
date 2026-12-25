@@ -4,6 +4,7 @@ import * as m from '@/paraglide/messages'
 import { formatCount, formatShare } from '@/shared/format'
 import { BarResult } from './bar-result'
 import { ErrorNote } from './panel'
+import { shareSentence, withinKeySentence } from './share-sentence'
 import { useAnalysis } from './use-analysis'
 
 type Props = { selection: Selection; by: string; limit: number; more: (() => void) | undefined }
@@ -42,6 +43,10 @@ export const ItemBreakdown = ({ selection, by, limit, more }: Props) => {
         id: value,
         label: value,
         count,
+        explanation: [
+          shareSentence({ selection, total, count, has: [{ key: by, kind: 'item', value }] }),
+          ...(missing === 0 ? [] : [withinKeySentence(by, count, total - missing)]),
+        ],
         action: {
           title: m.item_title({ key: by, item: value }),
           run: () => addFilter({ key: by, kind: 'item', values: [value] }),
