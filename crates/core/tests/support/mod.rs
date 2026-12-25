@@ -81,8 +81,21 @@ fn packed(numbers: impl IntoIterator<Item = u64>) -> Vec<u8> {
 }
 
 fn blob(kind: &str, data: &[u8], out: &mut impl Write) {
+    // The three ways to store a block: as it is, compressed with its size, compressed without it.
     let mut blob = Vec::new();
-    field(1, data, &mut blob);
+    let way = data.len() % 3;
+    if way == 0 {
+        field(1, data, &mut blob);
+    } else {
+        if way == 1 {
+            varint(2 << 3, &mut blob);
+            varint(data.len() as u64, &mut blob);
+        }
+        let mut compressor = libdeflater::Compressor::new(libdeflater::CompressionLvl::fastest());
+        let mut zlib = vec![0; compressor.zlib_compress_bound(data.len())];
+        let len = compressor.zlib_compress(data, &mut zlib).unwrap();
+        field(3, &zlib[..len], &mut blob);
+    }
     let mut header = Vec::new();
     field(1, kind.as_bytes(), &mut header);
     varint(3 << 3, &mut header);

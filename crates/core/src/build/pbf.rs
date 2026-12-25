@@ -90,12 +90,12 @@ impl Pbf {
         buffer: &'a mut Vec<u8>,
     ) -> Result<&'a [u8]> {
         let at = blob.start;
-        let mut size = 0;
+        let mut size = None;
         let mut packed = None;
         for field in Fields(&self.map[blob]) {
             match field? {
                 (1, Value::Bytes(raw)) => return Ok(raw),
-                (2, Value::Number(n)) => size = usize::try_from(n)?,
+                (2, Value::Number(n)) => size = Some(usize::try_from(n)?),
                 (3, Value::Bytes(zlib)) => packed = Some(zlib),
                 (4..=7, _) => bail!(
                     "the block at byte {at} is not packed with zlib. Convert the file first: \
@@ -105,11 +105,14 @@ impl Pbf {
             }
         }
         let packed = packed.with_context(|| format!("the block at byte {at} is empty"))?;
-        ensure!(size <= MAX_BLOCK, "the block at byte {at} is too large");
+        // Writers may leave out the size.
+        let room = size.unwrap_or(MAX_BLOCK);
+        ensure!(room <= MAX_BLOCK, "the block at byte {at} is too large");
         buffer.clear();
-        buffer.resize(size, 0);
-        let written = unpacker.0.zlib_decompress(packed, buffer);
-        ensure!(written.is_ok_and(|n| n == size), "the block at byte {at} is damaged");
+        buffer.resize(room, 0);
+        let written = unpacker.0.zlib_decompress(packed, buffer).ok();
+        let written = written.filter(|&n| size.is_none_or(|size| n == size));
+        buffer.truncate(written.with_context(|| format!("the block at byte {at} is damaged"))?);
         Ok(buffer)
     }
 }

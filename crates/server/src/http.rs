@@ -8,6 +8,7 @@ use anyhow::Result;
 use axum::extract::{FromRequestParts, State};
 use axum::http::request::Parts;
 use axum::http::{HeaderValue, StatusCode, header};
+use axum::middleware::map_response;
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, get_service};
 use axum::{Json, Router};
@@ -70,9 +71,21 @@ fn router(datasets: Arc<Datasets>, app: Option<&Path>, hosts: Vec<String>) -> Ro
     if let Some(app) = app {
         // Unknown paths get the app, which does its own routing.
         let files = ServeDir::new(app).fallback(ServeFile::new(app.join("index.html")));
-        router = router.fallback_service(get_service(files));
+        // Names in `assets` contain a hash of the content. A missing file must not become the page.
+        let assets = Router::new()
+            .fallback_service(get_service(ServeDir::new(app.join("assets"))))
+            .layer(map_response(keep_forever));
+        router = router.nest("/assets", assets).fallback_service(get_service(files));
     }
     router.layer(CompressionLayer::new())
+}
+
+async fn keep_forever(mut response: Response) -> Response {
+    if response.status().is_success() {
+        let forever = HeaderValue::from_static("public, max-age=31536000, immutable");
+        response.headers_mut().insert(header::CACHE_CONTROL, forever);
+    }
+    response
 }
 
 /// A GET route that reads its parameters from the query string and answers with JSON.
@@ -127,22 +140,45 @@ mod tests {
 
     use super::*;
 
-    /// The app on a small handmade extract: `tests/data/README.md` says what is in it.
+    /// A small handmade extract: `tests/data/README.md` says what is in it.
+    fn example(folder: &Path) -> Datasets {
+        let pbf = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/paths.osm.pbf");
+        tagfacets_core::build::build(&pbf, &folder.join("paths.tagfacets"), "paths", |_| {}).unwrap();
+        Datasets::open(folder).unwrap()
+    }
+
     async fn send(request: Request<Body>) -> (StatusCode, Value) {
         let folder = tempfile::tempdir().unwrap();
-        let pbf = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/paths.osm.pbf");
-        tagfacets_core::build::build(&pbf, &folder.path().join("paths.tagfacets"), "paths", |_| {}).unwrap();
         let page = |title| json!({ "title": title, "description": "About it" });
         let values =
             json!({ "gravel": { "status": "in use", "projects": 3, "en": page("Tag:surface=gravel") } });
         let wiki =
             json!({ "keys": { "surface": { "projects": 61, "en": page("Key:surface"), "values": values } } });
         std::fs::write(folder.path().join("wiki.json"), wiki.to_string()).unwrap();
-        let datasets = Arc::new(Datasets::open(folder.path()).unwrap());
+        let datasets = Arc::new(example(folder.path()));
         let response = router(datasets, None, Vec::new()).oneshot(request).await.unwrap();
         let status = response.status();
         let body = response.into_body().collect().await.unwrap().to_bytes();
         (status, serde_json::from_slice(&body).unwrap_or(Value::Null))
+    }
+
+    #[tokio::test]
+    async fn browsers_keep_assets_but_not_the_page() {
+        let folder = tempfile::tempdir().unwrap();
+        std::fs::create_dir(folder.path().join("assets")).unwrap();
+        std::fs::write(folder.path().join("index.html"), "page").unwrap();
+        std::fs::write(folder.path().join("assets/app-1a2b.js"), "script").unwrap();
+        let datasets = Arc::new(example(folder.path()));
+        let ask = async |path: &str| {
+            let request = Request::get(path).body(Body::empty()).unwrap();
+            let router = router(datasets.clone(), Some(folder.path()), Vec::new());
+            let response = router.oneshot(request).await.unwrap();
+            let cached = response.headers().contains_key(header::CACHE_CONTROL);
+            (response.status().as_u16(), cached)
+        };
+        assert_eq!(ask("/assets/app-1a2b.js").await, (200, true));
+        assert_eq!(ask("/assets/gone.js").await, (404, false));
+        assert_eq!(ask("/some/page").await, (200, false));
     }
 
     async fn api(path: &str) -> (StatusCode, Value) {

@@ -10,11 +10,10 @@ import { Breakdown } from './breakdown'
 import { CrossTable } from './cross-table'
 import { ItemBreakdown } from './item-breakdown'
 import { KeyList } from './key-list'
+import { FIRST_VALUES } from './page-queries'
 import { Panel } from './panel'
 import { useAnalysis } from './use-analysis'
 import { useLimit } from './use-limit'
-
-const STEP = 20
 
 /** Split the selected objects by one key, by the items in its values, or by two keys. */
 export const SplitPanel = () => {
@@ -74,7 +73,7 @@ export const SplitPanel = () => {
 
 const SplitContent = () => {
   const { selection, search } = useAnalysis()
-  const { limit, more } = useLimit(STEP)
+  const { limit, more } = useLimit(FIRST_VALUES)
   const { by, cross, items } = search
 
   if (by === undefined) return <p className="text-sm text-zinc-600">{m.split_empty()}</p>

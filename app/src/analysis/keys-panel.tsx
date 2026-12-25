@@ -3,17 +3,16 @@ import { keysQuery } from '@/api/queries'
 import * as m from '@/paraglide/messages'
 import { formatCount } from '@/shared/format'
 import { BarResult } from './bar-result'
+import { FIRST_KEYS } from './page-queries'
 import { ErrorNote, Panel } from './panel'
 import { shareSentence } from './share-sentence'
 import { useAnalysis } from './use-analysis'
 import { useLimit } from './use-limit'
 
-const STEP = 25
-
 /** Which keys the selected objects carry. A click splits by that key. */
 export const KeysPanel = () => {
   const { selection, update } = useAnalysis()
-  const { limit, more } = useLimit(STEP)
+  const { limit, more } = useLimit(FIRST_KEYS)
   const { data, error, isPlaceholderData } = useQuery(keysQuery(selection, { limit }))
 
   return (

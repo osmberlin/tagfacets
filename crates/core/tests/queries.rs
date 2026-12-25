@@ -316,6 +316,30 @@ fn verify_finds_every_flipped_bit() {
 }
 
 #[test]
+fn text_search_survives_damaged_offsets() {
+    let way =
+        |i| Object::new(ObjectType::Way, &[("name", &format!("Weg {i}")), ("ref", &format!("K{}", i % 90))]);
+    let (dir, _) = index_of(&(0..900).map(way).collect::<Vec<_>>(), 900);
+    let good = std::fs::read(dir.path().join("out.tagfacets")).unwrap();
+    // The table of sections starts at byte 24. The tenth section holds where the values start.
+    let number =
+        |at: usize| usize::try_from(u64::from_le_bytes(good[at..at + 8].try_into().unwrap())).unwrap();
+    let (start, len) = (number(24 + 9 * 16), number(24 + 9 * 16 + 8));
+    assert_eq!(len, (900 + 90 + 1) * 4, "this is another section");
+    let bad = dir.path().join("bad.tagfacets");
+    let mut rng = Rng(4);
+    for _ in 0..500 {
+        let mut bytes = good.clone();
+        bytes[start + rng.below(len)] ^= 1 << rng.below(8);
+        std::fs::write(&bad, bytes).unwrap();
+        if let Ok(index) = Index::open(&bad) {
+            let _ = query::search_tags(&index, Page { text: "weg 1", limit: 9 });
+            let _ = query::select(&index, &[], &["name~weg 1".parse().unwrap()]);
+        }
+    }
+}
+
+#[test]
 fn damaged_files_are_refused() {
     let (dir, _) = index_of(&random_objects(&mut Rng(3), 200), 50);
     let path = dir.path().join("out.tagfacets");

@@ -18,7 +18,8 @@ export default defineConfig({
       outdir: './src/paraglide',
       strategy: ['localStorage', 'preferredLanguage', 'baseLocale'],
     }),
-    tanstackRouter({ autoCodeSplitting: true }),
+    // One page: a second file would only add a round trip before the first question.
+    tanstackRouter({ autoCodeSplitting: false }),
     viteReact({ compiler: true }),
     tailwindcss(),
   ],

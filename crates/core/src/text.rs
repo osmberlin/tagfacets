@@ -77,8 +77,10 @@ impl TextFinder {
     ) -> impl Iterator<Item = usize> + 'a {
         let (texts, starts) = index.value_texts(key);
         let start_of = move |value: usize| (starts[value] - starts[0]) as usize;
-        // Damaged files can have no texts, or fewer than their offsets say.
-        let to = if starts.is_empty() || start_of(to) > texts.len() { from } else { to };
+        // Damaged files can have no texts, fewer than their offsets say, or offsets out of order.
+        let sound = starts.get(from..=to).is_some_and(|part| starts[0] <= part[0] && part.is_sorted())
+            && start_of(to) <= texts.len();
+        let to = if sound { to } else { from };
         let mut value = from;
         std::iter::from_fn(move || {
             while value < to {

@@ -9,6 +9,7 @@ import { formatCount, formatShare } from '@/shared/format'
 import { Hint, useHint } from '@/shared/hint'
 import { Segmented } from '@/shared/segmented'
 import { cellModes } from './analysis-search'
+import { TABLE_SIZE } from './page-queries'
 import { ErrorNote, Stale } from './panel'
 import { bucketTrait, shareSentence, tableSentence } from './share-sentence'
 import { useAnalysis } from './use-analysis'
@@ -81,7 +82,7 @@ export const CrossTable = ({ selection, rowKey, columnKey }: Props) => {
   const { search, update } = useAnalysis()
   const hint = useHint<Cell>()
   const [focused, setFocused] = useState('')
-  const options = { row_key: rowKey, column_key: columnKey, rows: 12, columns: 8 }
+  const options = { row_key: rowKey, column_key: columnKey, ...TABLE_SIZE }
   const { data, error, isPlaceholderData } = useQuery(matrixQuery(selection, options))
   if (error) return <ErrorNote error={error} />
   if (!data) return null

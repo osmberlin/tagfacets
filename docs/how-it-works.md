@@ -30,7 +30,9 @@ One file per dataset, a region at one point in time. It is mapped into memory: o
 | keys        | names, counts, order by name, runs of positions, first value  |
 | values      | names, counts, order by name within a key, runs of positions  |
 
-Runs are stored as pairs of gap and length with 1 to 5 bytes per number. Same input, same file: the result does not depend on the number of threads or the order of objects in the PBF.
+Runs are stored as pairs of gap and length with 1 to 5 bytes per number. Lists longer than 256 bytes start with marks: for every 64 runs the end position, the number of objects so far and where the next run is stored. A question jumps to the parts it needs and counts whole blocks without reading them ([decision 0004](decisions/0004-marks-in-long-lists.md)).
+
+Same input, same file: the result does not depend on the number of threads or the order of objects in the PBF.
 
 Opening a file checks only its outline. `tagfacets verify <file>` reads all of it and compares the checksum, for example after a copy.
 
@@ -40,23 +42,32 @@ What the file does not hold: object ids, coordinates, users, history.
 
 ## Numbers
 
-Measured on a MacBook with 10 cores and 24 GB of RAM while other programs were running:
+Measured on a MacBook with 10 cores and 24 GB of RAM:
 
-| Extract              | PBF    | Tagged objects | Tags          | Build                       | Index file |
-| -------------------- | ------ | -------------- | ------------- | --------------------------- | ---------- |
-| Berlin (2026-12-22)  | 0.1 GB | 2.6 million    | 11.9 million  | 2 s                         | 28 MB      |
-| Germany (2026-10-25) | 4.9 GB | 94.1 million   | 335.2 million | 81 s, 5 threads, 4.5 GB RAM | 635 MB     |
+| Extract              | PBF    | Tagged objects | Tags          | Build                     | Index file |
+| -------------------- | ------ | -------------- | ------------- | ------------------------- | ---------- |
+| Berlin (2026-12-22)  | 0.1 GB | 2.6 million    | 11.9 million  | 0.5 s                     | 28 MB      |
+| Germany (2026-10-25) | 4.9 GB | 94.1 million   | 335.2 million | 18 s, 5 threads, 6 GB RAM | 645 MB     |
 
-Answers for Germany over HTTP, best of three:
+Answers for Germany over HTTP, median of 15:
 
 | Question                                  | Time   |
 | ----------------------------------------- | ------ |
-| Count `highway=track`                     | 0.5 ms |
-| `highway=track` by `surface`              | 4 ms   |
-| `highway=track`: `surface` × `smoothness` | 8 ms   |
-| All keys on `highway=track`               | 91 ms  |
-| All 39 million buildings by `addr:street` | 136 ms |
-| Names that contain `straße`, by `surface` | 200 ms |
-| Search a text in all 10 million tags      | 1 s    |
+| Count `highway=track`                     | 0.1 ms |
+| `highway=track` by `surface`              | 0.2 ms |
+| `highway=track`: `surface` × `smoothness` | 1.6 ms |
+| All keys on `highway=track`               | 1.1 ms |
+| All 39 million buildings by `addr:street` | 19 ms  |
+| Names that contain `straße`, by `surface` | 43 ms  |
+| Search a text in all 10 million tags      | 12 ms  |
 
-After these questions the server used 575 MB of RAM, most of it pages of the index files that the system can drop.
+The 6 GB of the build include the mapped PBF, which the system can drop. After these questions the server held 100 MB of its own memory. The rest it uses are pages of the index files, which the system can drop too. With two threads it answered 90 mixed questions a second.
+
+Parts of the Germany file that one question reads, which matters for a cold start or a file on another machine:
+
+| Question                           | Read          |
+| ---------------------------------- | ------------- |
+| Count, split by a key, cross table | 0.3 to 1.6 MB |
+| All keys on a selection            | 17 to 29 MB   |
+| All buildings by `addr:street`     | 49 MB         |
+| Search a text in all tags          | 271 MB        |

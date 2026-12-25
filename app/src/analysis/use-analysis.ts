@@ -1,9 +1,10 @@
 import { useSuspenseQuery } from '@tanstack/react-query'
 import { getRouteApi } from '@tanstack/react-router'
-import { datasetsQuery, type Selection } from '@/api/queries'
+import { datasetsQuery } from '@/api/queries'
 import { objectTypes } from '@/api/schemas'
 import { type Filter, formatFilter, narrow, parseFilter } from '@/filter/filter'
 import type { AnalysisSearch } from './analysis-search'
+import { readSelection } from './selection'
 
 const route = getRouteApi('/')
 
@@ -26,9 +27,7 @@ export const useAnalysis = () => {
   if (!dataset) throw new Error('only for pages with a known dataset')
 
   const texts = search.filters ?? []
-  const filters = texts.flatMap((text) => parseFilter(text) ?? [])
-  const types = objectTypes.filter((type) => search.types?.includes(type))
-  const selection: Selection = { dataset: dataset.id, filters, types }
+  const selection = readSelection(dataset.id, search)
   /** Parts of the URL that mean nothing here. */
   const ignored = [
     ...texts.filter((text) => !parseFilter(text)),
@@ -53,6 +52,6 @@ export const useAnalysis = () => {
     ignored,
     update,
     setFilters,
-    addFilter: (filter: Filter) => setFilters(narrow(filters, filter)),
+    addFilter: (filter: Filter) => setFilters(narrow(selection.filters, filter)),
   }
 }

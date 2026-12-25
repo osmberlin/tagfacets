@@ -28,6 +28,7 @@ serde.workspace = true
 serde_json.workspace = true
 
 [dev-dependencies]
+libdeflater = "1"
 tempfile = "3"
 
 [lints]
