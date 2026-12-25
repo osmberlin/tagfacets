@@ -10,7 +10,7 @@ use anyhow::{Context, Result, ensure};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use tagfacets_core::index::{Meta, PerType};
-use tagfacets_core::query::{self, Breakdown, ItemBreakdown, Keys, Matrix, Page, Selection, TagCount};
+use tagfacets_core::query::{self, Breakdown, ItemBreakdown, Keys, Matrix, Page, Selection, TagCount, Tags};
 use tagfacets_core::{Filter, Index, ObjectType};
 use tokio::sync::Semaphore;
 
@@ -169,6 +169,25 @@ pub struct KeysRequest {
     /// Only list keys that contain this text, ignoring case.
     #[serde(default)]
     pub text: String,
+    /// Longest list to return, at most 1000.
+    #[serde(default = "default_list")]
+    #[schemars(range(max = MAX_LIST))]
+    pub limit: usize,
+}
+
+/// Which objects to list the tags of.
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct TagsRequest {
+    /// Dataset id.
+    pub dataset: String,
+    /// Conditions that must all hold. None selects every tagged object.
+    #[serde(default)]
+    #[schemars(length(max = MAX_FILTERS))]
+    pub filter: Vec<Filter>,
+    /// Object types to include. None includes all.
+    #[serde(default, rename = "type")]
+    pub types: Vec<ObjectType>,
     /// Longest list to return, at most 1000.
     #[serde(default = "default_list")]
     #[schemars(range(max = MAX_LIST))]
@@ -347,6 +366,13 @@ impl Datasets {
         let page = page(&r.text, r.limit)?;
         let keys = self.select(&r.dataset, &r.types, &r.filter)?.keys(page);
         self.about(&r.dataset, &r.filter, &[], keys)
+    }
+
+    /// List the most frequent tags on the selected objects.
+    pub fn tags(&self, r: &TagsRequest) -> Result<About<Tags>, Error> {
+        at_most("limit", r.limit, MAX_LIST)?;
+        let tags = self.select(&r.dataset, &r.types, &r.filter)?.tags(r.limit);
+        self.about(&r.dataset, &r.filter, &[], tags)
     }
 
     /// Look up what the OSM wiki says.

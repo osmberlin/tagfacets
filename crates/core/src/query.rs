@@ -26,6 +26,8 @@ pub struct Selection<'a> {
     index: &'a Index,
     runs: Vec<Run>,
     total: u64,
+    /// Keys that every selected object has, because a condition asks for them.
+    required: Vec<KeyId>,
 }
 
 /// Which entries of a list to return: those that contain `text`, ignoring case. An entry that equals
@@ -158,6 +160,8 @@ pub struct Keys {
     pub distinct: u64,
     /// The most frequent keys.
     pub keys: Vec<KeyCount>,
+    /// Selected objects without any key besides those that the conditions ask for.
+    pub no_other_key: u64,
 }
 
 /// A tag and how many objects carry it.
@@ -168,8 +172,18 @@ pub struct TagCount {
     pub key: String,
     /// The value.
     pub value: String,
-    /// All objects with this tag.
+    /// Objects with this tag: the selected ones, or all of them in a search.
     pub count: u64,
+}
+
+/// The tags that occur on the selected objects.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct Tags {
+    /// Selected objects.
+    pub total: u64,
+    /// The most frequent tags. Leaves out the keys that the conditions ask for.
+    pub tags: Vec<TagCount>,
 }
 
 /// Select the objects of the given types that match every filter. No types means all types.
@@ -182,13 +196,15 @@ pub fn select<'a>(index: &'a Index, types: &[ObjectType], filters: &[Filter]) ->
     let mut filters: Vec<(&Filter, Option<KeyId>)> =
         filters.iter().map(|f| (f, index.find_key(&f.key))).collect();
     filters.sort_by_key(|(filter, key)| cost(index, &filter.matcher, *key));
+    let asks = |(filter, key): &(&Filter, Option<KeyId>)| key.filter(|_| filter.matcher != Matcher::Missing);
+    let required = filters.iter().filter_map(asks).collect();
     for (filter, key) in filters {
         if selected.is_empty() {
             break;
         }
         selected = apply(index, selected, &filter.matcher, key);
     }
-    Selection { index, total: runs::total(&selected), runs: selected }
+    Selection { index, total: runs::total(&selected), runs: selected, required }
 }
 
 /// Rough number of objects a condition leaves. Conditions that remove objects come last.
@@ -338,7 +354,10 @@ impl Selection<'_> {
     pub fn matrix(&self, row_key: &str, column_key: &str, rows: usize, columns: usize) -> Matrix {
         let row_key = self.index.find_key(row_key);
         let column_key = self.index.find_key(column_key);
-        let top = |key: Option<KeyId>, limit| key.map(|key| self.top_values(key, limit)).unwrap_or_default();
+        let top = |key: Option<KeyId>, limit| -> Vec<ValueId> {
+            let values = key.map(|key| self.top_values(key, limit)).unwrap_or_default();
+            values.into_iter().map(|(value, _)| value).collect()
+        };
         let (row_values, column_values) = (top(row_key, rows), top(column_key, columns));
 
         let split = |part: &[Run]| -> Vec<u64> { self.split(part, column_key, &column_values) };
@@ -371,16 +390,10 @@ impl Selection<'_> {
     /// The keys on the selected objects.
     #[must_use]
     pub fn keys(&self, page: Page) -> Keys {
+        let mut counts = self.key_counts();
+        let no_other_key = self.no_other_key(&counts);
         let finder = TextFinder::new(page.text);
-        let mut counts: Vec<(KeyId, u64)> = self
-            .index
-            .keys()
-            .par_iter()
-            .with_max_len(LISTS_PER_TASK)
-            .filter(|&&key| finder.is_in(self.index.key_name(key)))
-            .map(|&key| (key, self.with_key(key)))
-            .filter(|&(_, n)| n > 0)
-            .collect();
+        counts.retain(|&(key, _)| finder.is_in(self.index.key_name(key)));
         let distinct = counts.len() as u64;
         page.cut(&mut counts, |key| self.index.key_name(key));
         let keys = counts.into_iter().map(|(key, count)| KeyCount {
@@ -388,7 +401,56 @@ impl Selection<'_> {
             count,
             count_all: self.index.key_count(key),
         });
-        Keys { total: self.total, distinct, keys: keys.collect() }
+        Keys { total: self.total, distinct, keys: keys.collect(), no_other_key }
+    }
+
+    /// The most frequent tags on the selected objects, besides the keys that the conditions ask for.
+    #[must_use]
+    pub fn tags(&self, limit: usize) -> Tags {
+        let mut keys = self.key_counts();
+        keys.retain(|(key, _)| !self.required.contains(key));
+        keys.sort_by_key(|&(_, n)| Reverse(n));
+        let mut top: Vec<((KeyId, ValueId), u64)> = Vec::new();
+        for (key, with_key) in keys {
+            // No tag is more frequent than its key.
+            if top.len() == limit && top.last().is_none_or(|&(_, weakest)| with_key <= weakest) {
+                break;
+            }
+            top.extend(self.top_values(key, limit).into_iter().map(|(value, n)| ((key, value), n)));
+            keep_top(&mut top, limit);
+        }
+        Tags {
+            total: self.total,
+            tags: top.into_iter().map(|(tag, n)| tag_count(self.index, tag, n)).collect(),
+        }
+    }
+
+    /// The keys that occur in the selection, in index order.
+    fn key_counts(&self) -> Vec<(KeyId, u64)> {
+        let keys = self.index.keys().par_iter().with_max_len(LISTS_PER_TASK);
+        keys.map(|&key| (key, self.with_key(key))).filter(|&(_, n)| n > 0).collect()
+    }
+
+    /// Count the objects that have none of `keys` besides the required ones.
+    fn no_other_key(&self, keys: &[(KeyId, u64)]) -> u64 {
+        if self.required.is_empty() {
+            // The index only holds objects with tags.
+            return 0;
+        }
+        let mut others: Vec<_> = keys.iter().filter(|(key, _)| !self.required.contains(key)).collect();
+        // Frequent keys first: they leave little for the many rare ones.
+        others.sort_by_key(|&&(_, n)| Reverse(n));
+        let mut left = Cow::Borrowed(&self.runs);
+        for &(key, _) in others {
+            if left.is_empty() {
+                break;
+            }
+            let hit = runs::intersect(&left, self.index.key_runs(key));
+            if !hit.is_empty() {
+                left = Cow::Owned(runs::subtract(&left, hit.into_iter()));
+            }
+        }
+        runs::total(&left)
     }
 
     fn with_key(&self, key: KeyId) -> u64 {
@@ -416,7 +478,7 @@ impl Selection<'_> {
 
     /// The most frequent values of `key` in the selection. Stops as soon as the remaining values
     /// are too rare in the whole dataset to still make it into the list.
-    fn top_values(&self, key: KeyId, limit: usize) -> Vec<ValueId> {
+    fn top_values(&self, key: KeyId, limit: usize) -> Vec<(ValueId, u64)> {
         let values: Vec<ValueId> = self.index.values(key).into_iter().collect();
         let mut top: Vec<(ValueId, u64)> = Vec::new();
         for step in values.chunks(VALUES_PER_STEP) {
@@ -432,7 +494,7 @@ impl Selection<'_> {
             );
             keep_top(&mut top, limit);
         }
-        top.into_iter().map(|(value, _)| value).collect()
+        top
     }
 
     /// Count the objects of `part` per value, then those with another value, then those without `key`.
@@ -475,10 +537,9 @@ pub fn search_tags(index: &Index, page: Page) -> Vec<TagCount> {
         .map(|(key, value)| ((key, value), index.value_count(value)))
         .collect();
     page.cut(&mut found, |(_, value)| index.value_name(value));
-    let tag = |((key, value), count)| TagCount {
-        key: index.key_name(key).to_owned(),
-        value: index.value_name(value).to_owned(),
-        count,
-    };
-    found.into_iter().map(tag).collect()
+    found.into_iter().map(|(tag, count)| tag_count(index, tag, count)).collect()
+}
+
+fn tag_count(index: &Index, (key, value): (KeyId, ValueId), count: u64) -> TagCount {
+    TagCount { key: index.key_name(key).to_owned(), value: index.value_name(value).to_owned(), count }
 }

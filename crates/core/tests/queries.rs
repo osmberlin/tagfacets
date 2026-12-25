@@ -143,8 +143,33 @@ fn queries_match_plain_counting() {
         assert_eq!(found, all, "{context}");
         assert!(keys.keys.is_sorted_by_key(|k| std::cmp::Reverse(k.count)));
 
+        check_others(&selection, &expected, &filters, &context);
+
         let other_key = format!("key{}", rng.below(9));
         check_matrix(&selection, &expected, [&key, &other_key], limit, &context);
+    }
+}
+
+/// Whatever the objects have besides the keys that the conditions ask for.
+fn check_others(selection: &query::Selection, expected: &[&Object], filters: &[Filter], context: &str) {
+    let asked = |key: &String| filters.iter().any(|f| f.key == *key && f.matcher != Matcher::Missing);
+    let bare = expected.iter().filter(|o| o.tags.keys().all(asked)).count() as u64;
+    assert_eq!(selection.keys(all(1)).no_other_key, bare, "{context}");
+
+    let mut counts: BTreeMap<(&str, &str), u64> = BTreeMap::new();
+    for (key, value) in expected.iter().flat_map(|o| &o.tags).filter(|(key, _)| !asked(key)) {
+        *counts.entry((key, value)).or_default() += 1;
+    }
+    let mut ranked: Vec<u64> = counts.values().copied().collect();
+    ranked.sort_by_key(|&n| std::cmp::Reverse(n));
+    for limit in [0, 1, 7, 1000] {
+        let found = selection.tags(limit).tags;
+        // Tags with equal counts have no order of their own, so compare the counts.
+        let found_counts: Vec<u64> = found.iter().map(|t| t.count).collect();
+        assert_eq!(found_counts, ranked[..limit.min(ranked.len())], "{context} limit {limit}");
+        assert!(found.iter().all(|t| counts[&(&*t.key, &*t.value)] == t.count), "{context} limit {limit}");
+        let different: BTreeSet<_> = found.iter().map(|t| (&t.key, &t.value)).collect();
+        assert_eq!(different.len(), found.len(), "{context} limit {limit}");
     }
 }
 

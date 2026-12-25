@@ -83,6 +83,9 @@ struct Query {
     /// List the keys that occur on the objects.
     #[arg(long, conflicts_with = "by")]
     keys: bool,
+    /// List the most frequent tags on the objects.
+    #[arg(long, conflicts_with_all = ["by", "keys", "text"])]
+    tags: bool,
     /// Only list keys or values that contain this text.
     #[arg(long, default_value = "")]
     text: String,
@@ -141,6 +144,7 @@ fn run_query(q: &Query) -> Result<()> {
     let page = Page { text: &q.text, limit: q.limit };
     let answer = match q.by.as_slice() {
         [] if q.keys => serde_json::to_value(selection.keys(page))?,
+        [] if q.tags => serde_json::to_value(selection.tags(q.limit))?,
         [] => serde_json::json!({ "total": selection.total(), "by_type": selection.by_type() }),
         [key] if q.items => serde_json::to_value(selection.item_breakdown(key, q.limit))?,
         [key] => serde_json::to_value(selection.breakdown(key, page))?,

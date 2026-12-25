@@ -61,6 +61,7 @@ fn router(datasets: Arc<Datasets>, app: Option<&Path>, hosts: Vec<String>) -> Ro
         .route("/items", question(Datasets::items))
         .route("/matrix", question(Datasets::matrix))
         .route("/keys", question(Datasets::keys))
+        .route("/tags", question(Datasets::tags))
         .route("/search", question(Datasets::search))
         .route("/docs", question(Datasets::docs))
         .fallback(async || problem(StatusCode::NOT_FOUND, "there is no such endpoint"))
@@ -210,6 +211,11 @@ mod tests {
 
         let (_, keys) = api("/keys?dataset=paths&filter=highway%3Dtrack&limit=2").await;
         assert_eq!(keys["keys"][1], json!({ "key": "surface", "count": 2, "count_all": 3 }));
+        assert_eq!(keys["no_other_key"], 1);
+
+        let (_, tags) = api("/tags?dataset=paths&filter=highway%3Dtrack&limit=1").await;
+        let gravel = json!([{ "key": "surface", "value": "gravel", "count": 2 }]);
+        assert_eq!(tags, json!({ "total": 3, "tags": gravel }));
 
         let (_, keys) = api("/keys?dataset=paths&text=SIGN").await;
         assert_eq!(keys["keys"][0]["key"], "traffic_sign");
@@ -237,6 +243,7 @@ mod tests {
             ("/count?dataset=paths&filter=%3Dx", StatusCode::BAD_REQUEST, "the key is empty"),
             ("/count?dataset=paths&type=area", StatusCode::BAD_REQUEST, "unknown variant `area`"),
             ("/keys?dataset=paths&limit=1001", StatusCode::BAD_REQUEST, "`limit` is 1001"),
+            ("/tags?dataset=paths&limit=1001", StatusCode::BAD_REQUEST, "`limit` is 1001"),
             ("/items?dataset=paths&key=a&limit=1001", StatusCode::BAD_REQUEST, "`limit` is 1001"),
             ("/matrix?dataset=paths&row_key=a&column_key=b&rows=51", StatusCode::BAD_REQUEST, "`rows` is 51"),
             ("/matrix?dataset=paths&row_key=a&column_key=b&columns=51", StatusCode::BAD_REQUEST, "`columns`"),
@@ -290,7 +297,7 @@ mod tests {
         let tools = mcp("tools/list", json!({})).await;
         let names: Vec<_> =
             tools["tools"].as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap()).collect();
-        assert_eq!(names.len(), 8, "{names:?}");
+        assert_eq!(names.len(), 9, "{names:?}");
 
         let arguments = json!({ "dataset": "paths", "filter": ["highway=track"], "key": "surface" });
         let split = mcp("tools/call", json!({ "name": "split_by_key", "arguments": arguments })).await;

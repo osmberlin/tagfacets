@@ -7,11 +7,11 @@ use rmcp::handler::server::wrapper::{Json, Parameters};
 use rmcp::transport::streamable_http_server::session::local::LocalSessionManager;
 use rmcp::transport::{StreamableHttpServerConfig, StreamableHttpService};
 use rmcp::{ServerHandler, ServiceExt, tool, tool_handler, tool_router};
-use tagfacets_core::query::{Breakdown, ItemBreakdown, Keys, Matrix};
+use tagfacets_core::query::{Breakdown, ItemBreakdown, Keys, Matrix, Tags};
 
 use crate::service::{
     About, BreakdownRequest, Count, CountRequest, DatasetList, Datasets, DocsRequest, Error, ItemsRequest,
-    KeysRequest, MatrixRequest, SearchRequest, TagList,
+    KeysRequest, MatrixRequest, SearchRequest, TagList, TagsRequest,
 };
 use crate::wiki::KeyDocs;
 
@@ -79,10 +79,18 @@ impl Tools {
     }
 
     /// List which keys occur on the matching objects, and how often. Without `filter` it searches all
-    /// keys, for example with `text` set to `cycleway`.
+    /// keys, for example with `text` set to `cycleway`. Also tells how many of the objects have no other
+    /// key than those in `filter`.
     #[tool(annotations(read_only_hint = true, open_world_hint = false))]
     async fn keys_on_objects(&self, Parameters(request): Parameters<KeysRequest>) -> Answer<About<Keys>> {
         self.ask(request, Datasets::keys).await
+    }
+
+    /// List the most frequent tags on the matching objects, for example what mappers add to
+    /// `highway=footway`.
+    #[tool(annotations(read_only_hint = true, open_world_hint = false))]
+    async fn tags_on_objects(&self, Parameters(request): Parameters<TagsRequest>) -> Answer<About<Tags>> {
+        self.ask(request, Datasets::tags).await
     }
 
     /// Find tags by a part of their value when the key is not known. To search the values of one key,

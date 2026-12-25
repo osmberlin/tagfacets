@@ -32,30 +32,33 @@ def literal(text):
 
 
 def random_filter(con, rng, tags):
-    """A filter that fits the given example object, as our text form and as SQL on the map `tags`."""
+    """A filter that fits the given example object, as our text form and as SQL on the map `tags`.
+
+    The third part is the key if the filter asks for it, otherwise `None`.
+    """
     key = rng.choice(list(tags))
     value = tags[key]
     column, name = f"tags[{literal(key)}]", escape(key, "=!~^")
     kind = rng.choice(["is", "is", "is", "has", "lacks", "one of", "none of", "contains"])
     if kind == "has":
-        return name, f"{column} IS NOT NULL"
+        return name, f"{column} IS NOT NULL", key
     if kind == "lacks":
         other, = con.execute("SELECT key FROM keys ORDER BY n DESC LIMIT 1 OFFSET ?", [rng.randrange(60)]).fetchone()
-        return "!" + escape(other, "=!~^"), f"tags[{literal(other)}] IS NULL"
+        return "!" + escape(other, "=!~^"), f"tags[{literal(other)}] IS NULL", None
     if kind == "contains":
         part = value[: rng.randint(1, 6)].strip()
         if part.isascii() and part:
-            return f"{name}~{escape(part, '')}", f"contains(lower({column}), lower({literal(part)}))"
+            return f"{name}~{escape(part, '')}", f"contains(lower({column}), lower({literal(part)}))", key
     values = [value]
     if kind in ("one of", "none of"):
         rows = con.execute(
             f"SELECT DISTINCT {column} FROM objects WHERE {column} IS NOT NULL ORDER BY 1 LIMIT 3").fetchall()
         values += [row[0] for row in rows]
     if values == ["*"]:
-        return f"{name}=\\*", f"{column} = '*'"
+        return f"{name}=\\*", f"{column} = '*'", key
     sql = f"{column} {'NOT ' if kind == 'none of' else ''}IN ({', '.join(map(literal, values))})"
     text = "|".join(escape(v, "|") for v in values)
-    return f"{name}{'!=' if kind == 'none of' else '='}{text}", f"{column} IS NOT NULL AND {sql}"
+    return f"{name}{'!=' if kind == 'none of' else '='}{text}", f"{column} IS NOT NULL AND {sql}", key
 
 
 def main():
@@ -77,7 +80,7 @@ def main():
     examples = con.execute(f"SELECT tags FROM objects USING SAMPLE reservoir({rounds} ROWS) REPEATABLE (7)").fetchall()
     nonzero = 0
     for number, (tags,) in enumerate(examples):
-        filters, conditions = zip(*(random_filter(con, rng, tags) for _ in range(rng.randint(1, 3))))
+        filters, conditions, asked = zip(*(random_filter(con, rng, tags) for _ in range(rng.randint(1, 3))))
         types = rng.sample(KINDS, rng.choice([0, 0, 1, 2]))
         where = " AND ".join(f"({c})" for c in conditions)
         if types:
@@ -91,7 +94,21 @@ def main():
             got[None] = answer["missing"]
         assert got == dict(rows), f"round {number}: {args} by {by}\nindex  {got}\nduckdb {dict(rows)}"
         nonzero += answer["total"] > 0
-    print(f"{rounds} random breakdowns match, {nonzero} of them with a non-empty selection")
+
+        # What the objects have besides the keys that the filters ask for.
+        asked = ", ".join(literal(key) for key in asked if key) or "''"
+        bare, = con.execute(
+            f"SELECT count(*) FROM objects WHERE {where} AND len(list_filter(map_keys(tags), lambda k: k NOT IN ({asked}))) = 0"
+        ).fetchone()
+        assert ask(index, "--keys", "--limit", "1", *args)["no_other_key"] == bare, f"round {number}: {args} bare {bare}"
+        tags = {(t["key"], t["value"]): t["count"] for t in ask(index, "--tags", "--limit", "50", *args)["tags"]}
+        rows = con.execute(
+            f"SELECT e.key, e.value, count(*) FROM (SELECT unnest(map_entries(tags)) AS e FROM objects WHERE {where}) "
+            f"WHERE e.key NOT IN ({asked}) GROUP BY 1, 2 ORDER BY 3 DESC").fetchall()
+        counts = {(key, value): n for key, value, n in rows}
+        assert list(tags.values()) == [n for *_, n in rows[:50]], f"round {number}: {args} tags"
+        assert all(counts[tag] == n for tag, n in tags.items()), f"round {number}: {args} tags"
+    print(f"{rounds} random breakdowns, tag lists and counts of objects without other keys match, {nonzero} of them with a non-empty selection")
 
 
 if __name__ == "__main__":

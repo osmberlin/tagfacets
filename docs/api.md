@@ -33,6 +33,7 @@ Every endpoint is a `GET` under `/api` and answers with JSON. Lists in the query
 | `/items`     | the same for the items inside the values, as in `traffic_sign`  | `key`, `limit`                                  |
 | `/matrix`    | cross table of two keys                                         | `row_key`, `column_key`, `rows`, `columns`      |
 | `/keys`      | keys that occur on the objects                                  | `text`, `limit`                                 |
+| `/tags`      | the most frequent tags on the objects                           | `limit`                                         |
 | `/search`    | tags of any key whose value contains a text                     | only `dataset`, `text`, `limit`                 |
 | `/docs`      | what the OSM wiki says about a key and its values               | only `key`, `value`                             |
 
@@ -59,11 +60,13 @@ curl 'http://127.0.0.1:8080/api/breakdown?dataset=berlin&filter=highway%3Dtrack&
 
 `total` = `missing` + all `values` + `other`. In `/items` an object counts once for each of its items, so those counts can add up to more than `total`. In `/matrix`, `cells[row][column]` follows the order of `rows` and `columns`, where the last two buckets are `other` and `missing`.
 
+`/keys` also counts `no_other_key`: objects that have no key besides those the filters ask for. For `filter=highway=footway` these are the footways nobody has described any further. `/tags` leaves out the keys that the filters ask for, because their tags say nothing new.
+
 Errors have the form `{ "error": "…" }` with status 400 (wrong parameters, unknown ones included) or 404 (no such dataset). An unknown key or value is no error: it counts 0 objects. Keys that no object in the dataset has are listed as `unknown_keys`, because they are usually spelling mistakes.
 
 ## MCP
 
-The same questions as tools: `list_datasets`, `count_objects`, `split_by_key`, `split_by_item`, `cross_table`, `keys_on_objects`, `search_tags`, `explain_key`.
+The same questions as tools: `list_datasets`, `count_objects`, `split_by_key`, `split_by_item`, `cross_table`, `keys_on_objects`, `tags_on_objects`, `search_tags`, `explain_key`.
 
 A running server offers them at `/mcp` (Streamable HTTP):
 
