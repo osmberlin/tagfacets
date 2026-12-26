@@ -34,7 +34,7 @@ Runs are stored as pairs of gap and length with 1 to 5 bytes per number. Lists l
 
 Same input, same file: the result does not depend on the number of threads or the order of objects in the PBF.
 
-Opening a file checks only its outline. `tagfacets verify <file>` reads all of it and compares the checksum, for example after a copy.
+The server reads a file once completely and compares the checksum before it uses it. `tagfacets verify <file>` does the same, for example after a copy.
 
 Limits of one file: 4 billion tagged objects, 4 billion tags per object type, 4 GB each for value names and position lists. Germany uses less than a tenth of each. The whole planet would need wider numbers.
 
@@ -47,7 +47,7 @@ Measured on a MacBook with 10 cores and 24 GB of RAM:
 | Extract              | PBF    | Tagged objects | Tags          | Build                     | Index file |
 | -------------------- | ------ | -------------- | ------------- | ------------------------- | ---------- |
 | Berlin (2026-12-22)  | 0.1 GB | 2.6 million    | 11.9 million  | 0.5 s                     | 28 MB      |
-| Germany (2026-10-25) | 4.9 GB | 94.1 million   | 335.2 million | 18 s, 5 threads, 6 GB RAM | 645 MB     |
+| Germany (2026-10-25) | 4.9 GB | 94.1 million   | 335.2 million | 18 s, 5 threads, 3 GB RAM | 645 MB     |
 
 Answers for Germany over HTTP, median of 15:
 
@@ -61,7 +61,7 @@ Answers for Germany over HTTP, median of 15:
 | Names that contain `straße`, by `surface` | 43 ms  |
 | Search a text in all 10 million tags      | 12 ms  |
 
-The 6 GB of the build include the mapped PBF, which the system can drop. After these questions the server held 100 MB of its own memory. The rest it uses are pages of the index files, which the system can drop too. With two threads it answered 90 mixed questions a second.
+The build needs 3 GB of its own memory. It also maps the PBF, which the system can drop and which other tools show as up to 5 GB more. After these questions the server held 100 MB of its own memory. The rest it uses are pages of the index files, which the system can drop too. With two threads it answered 90 mixed questions a second.
 
 Parts of the Germany file that one question reads, which matters for a cold start or a file on another machine:
 

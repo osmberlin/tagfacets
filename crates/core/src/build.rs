@@ -57,7 +57,7 @@ pub fn build(pbf: &Path, out: &Path, region: &str, mut log: impl FnMut(&str)) ->
         groups.append(&objects);
     }
     drop(final_number);
-    step(format!("sorted into {} distinct tag lists", groups.sizes.len()));
+    step(format!("sorted into {} distinct tag lists", groups.len()));
 
     let mut key_of_value = vec![0; values.counts.len()];
     for (key, range) in key_values.windows(2).enumerate() {
@@ -91,14 +91,20 @@ struct Objects {
     sizes: Vec<u32>,
 }
 
-/// The distinct tag lists in their final order, back to back. Reading them in order is fast, which
-/// is not true for the lists of the objects they come from.
+/// The distinct tag lists in their final order. Reading them in order is fast, which is not true for the
+/// lists of the objects they come from.
+///
+/// They stay in the parts in which they were made. Joining them would need the memory twice.
 #[derive(Default)]
-struct Groups {
+struct Groups(Vec<GroupsPart>);
+
+/// Neighbouring groups, their lists back to back.
+#[derive(Default)]
+struct GroupsPart {
     /// Final numbers, ascending within a group.
     tags: Vec<u32>,
     /// End of each group's list in `tags`.
-    ends: Vec<usize>,
+    ends: Vec<u32>,
     /// Number of objects with exactly these tags.
     sizes: Vec<u32>,
 }
@@ -303,39 +309,43 @@ impl Groups {
         let same =
             |a: &(u64, u32), b: &(u64, u32)| a.0 == b.0 && objects.tags_of(a.1) == objects.tags_of(b.1);
         let chunks = order.len().div_ceil(LISTS_PER_CHUNK);
-        let parts: Vec<Self> = (0..chunks)
-            .into_par_iter()
-            .map(|chunk| {
-                // A group belongs to the chunk in which it starts.
-                let start_of_group = |mut at: usize| {
-                    while at > 0 && at < order.len() && same(&order[at - 1], &order[at]) {
-                        at += 1;
-                    }
-                    at.min(order.len())
-                };
-                let from = start_of_group(chunk * LISTS_PER_CHUNK);
-                let to = start_of_group((chunk + 1) * LISTS_PER_CHUNK);
-                let mut part = Self::default();
-                for group in order[from..to.max(from)].chunk_by(same) {
-                    part.tags.extend_from_slice(objects.tags_of(group[0].1));
-                    part.ends.push(part.tags.len());
-                    part.sizes.push(group.iter().map(|&(_, list)| objects.sizes[list as usize]).sum());
+        let parts = (0..chunks).into_par_iter().map(|chunk| {
+            // A group belongs to the chunk in which it starts.
+            let start_of_group = |mut at: usize| {
+                while at > 0 && at < order.len() && same(&order[at - 1], &order[at]) {
+                    at += 1;
                 }
-                part
-            })
-            .collect();
-        for part in parts {
-            let base = self.tags.len();
-            self.tags.extend_from_slice(&part.tags);
-            self.ends.extend(part.ends.iter().map(|end| base + end));
-            self.sizes.extend_from_slice(&part.sizes);
-        }
+                at.min(order.len())
+            };
+            let from = start_of_group(chunk * LISTS_PER_CHUNK);
+            let to = start_of_group((chunk + 1) * LISTS_PER_CHUNK);
+            let mut part = GroupsPart::default();
+            for group in order[from..to.max(from)].chunk_by(same) {
+                part.tags.extend_from_slice(objects.tags_of(group[0].1));
+                // Fits: all lists of `objects` together have fewer than 4 billion tags.
+                part.ends.push(part.tags.len() as u32);
+                part.sizes.push(group.iter().map(|&(_, list)| objects.sizes[list as usize]).sum());
+            }
+            part.tags.shrink_to_fit();
+            part.ends.shrink_to_fit();
+            part.sizes.shrink_to_fit();
+            part
+        });
+        self.0.par_extend(parts);
+    }
+
+    /// Number of groups.
+    fn len(&self) -> usize {
+        self.0.iter().map(|part| part.sizes.len()).sum()
     }
 
     /// Every group in order: its tags and its size.
     fn iter(&self) -> impl Iterator<Item = (&[u32], u32)> {
-        let starts = std::iter::once(0).chain(self.ends.iter().copied());
-        starts.zip(&self.ends).zip(&self.sizes).map(|((start, &end), &size)| (&self.tags[start..end], size))
+        self.0.iter().flat_map(|part| {
+            let starts = std::iter::once(0).chain(part.ends.iter().copied());
+            let ranges = starts.zip(&part.ends).map(|(start, &end)| start as usize..end as usize);
+            ranges.zip(&part.sizes).map(|(range, &size)| (&part.tags[range], size))
+        })
     }
 }
 
@@ -441,7 +451,8 @@ fn write_lists(table: &mut Table, groups: &Groups, entry_of: impl Fn(u32) -> u32
 fn split_work(entries: usize, groups: &Groups, entry_of: impl Fn(u32) -> u32) -> Vec<u32> {
     // Every range reads all groups, so there should not be many more than threads.
     let ranges = rayon::current_num_threads() * 2;
-    let mut sample: Vec<u32> = groups.tags.iter().step_by(1009).map(|&tag| entry_of(tag)).collect();
+    let mut sample: Vec<u32> =
+        groups.0.iter().flat_map(|part| &part.tags).step_by(1009).map(|&tag| entry_of(tag)).collect();
     sample.sort_unstable();
     let mut borders = vec![0];
     borders.extend((1..ranges).filter_map(|i| sample.get(i * sample.len() / ranges)));
@@ -507,7 +518,8 @@ fn each_run(
     }
     let mut open = vec![Open::default(); range.len()];
     let mut position = 0;
-    for (tags, size) in groups.iter() {
+    // Faster than a `for` loop, because the iterator walks through parts.
+    groups.iter().for_each(|(tags, size)| {
         let entries = tags.iter().map(|&tag| entry_of(tag));
         for entry in entries.skip_while(|&entry| entry < range.start).take_while(|&entry| entry < range.end) {
             let entry = (entry - range.start) as usize;
@@ -522,7 +534,7 @@ fn each_run(
             run.end = position + size;
         }
         position += size;
-    }
+    });
     for (entry, run) in open.iter().enumerate().filter(|(_, run)| run.start != run.end) {
         emit(entry, run.start - run.before, run.end - run.start);
     }
