@@ -26,6 +26,10 @@ cargo run --release -- serve --data data   # API on port 8080
 cd app && bun install && bun run dev       # app on port 5180, forwards /api to 8080
 ```
 
+The server looks at the data folder every 30 seconds and takes over new, changed and removed files without a restart. It reads every index completely before it uses it, also at the start. A file that is damaged does not replace the one before.
+
+`build` writes next to its target and renames at the end. Do the same when you copy an index: writing into a file that is in use can crash the server.
+
 Before a commit:
 
 ```bash

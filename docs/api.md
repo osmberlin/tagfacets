@@ -64,6 +64,8 @@ curl 'http://127.0.0.1:8080/api/breakdown?dataset=berlin&filter=highway%3Dtrack&
 
 Errors have the form `{ "error": "…" }` with status 400 (wrong parameters, unknown ones included) or 404 (no such dataset). An unknown key or value is no error: it counts 0 objects. Keys that no object in the dataset has are listed as `unknown_keys`, because they are usually spelling mistakes.
 
+Answers have an `ETag` that changes when the data changes, for all questions at once. Send it back as `If-None-Match` to get a `304` without a body while your copy still holds.
+
 ## MCP
 
 The same questions as tools: `list_datasets`, `count_objects`, `split_by_key`, `split_by_item`, `cross_table`, `keys_on_objects`, `tags_on_objects`, `search_tags`, `explain_key`.

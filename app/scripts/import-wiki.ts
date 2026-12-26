@@ -5,6 +5,7 @@
 // Downloads: https://taginfo.openstreetmap.org/download (unpack with bunzip2).
 // `crates/server/src/wiki.rs` reads the result and describes the format.
 import { Database } from 'bun:sqlite'
+import { rename } from 'node:fs/promises'
 import { z } from 'zod'
 
 const [wikiPath, projectsPath, outPath] = process.argv.slice(2)
@@ -62,6 +63,8 @@ for (const row of counts) {
 const { data_until } = z
   .object({ data_until: z.string() })
   .parse(wiki.query('SELECT data_until FROM source').get())
-await Bun.write(outPath, JSON.stringify({ data_until, keys }))
+// A running server must not find a half-written file.
+await Bun.write(`${outPath}.partial`, JSON.stringify({ data_until, keys }))
+await rename(`${outPath}.partial`, outPath)
 const values = Object.values(keys).reduce((n, entry) => n + Object.keys(entry.values).length, 0)
 console.log(`${Object.keys(keys).length} keys and ${values} tags, wiki state ${data_until}`)

@@ -1,4 +1,4 @@
-import { keepPreviousData, queryOptions } from '@tanstack/react-query'
+import { keepPreviousData, type QueryFunctionContext, queryOptions } from '@tanstack/react-query'
 import { z } from 'zod'
 import { type Filter, formatFilter } from '@/filter/filter'
 import {
@@ -13,6 +13,7 @@ import {
   searchAnswer,
   tagsAnswer,
 } from './schemas'
+import { noteVersion } from './version'
 
 /** Which objects a question is about. */
 export type Selection = { dataset: string; filters: Filter[]; types: ObjectType[] }
@@ -23,7 +24,7 @@ const get = async <T>(
   path: string,
   answer: z.ZodType<T>,
   params: Record<string, string | number | string[]>,
-  signal: AbortSignal,
+  { signal, client }: Pick<QueryFunctionContext, 'signal' | 'client'>,
 ) => {
   const query = new URLSearchParams(
     Object.entries(params).flatMap(([name, value]) =>
@@ -31,11 +32,14 @@ const get = async <T>(
     ),
   )
   const response = await fetch(`/api/${path}?${query}`, { signal })
+  const body: unknown = await response.json().catch(() => undefined)
+  // Only now that the answer is complete, see there.
+  noteVersion(client, response.headers.get('ETag'))
   if (!response.ok) {
-    const body = problem.safeParse(await response.json().catch(() => undefined))
-    throw new Error(body.success ? body.data.error : `HTTP ${response.status}`)
+    const { data } = problem.safeParse(body)
+    throw new Error(data?.error ?? `HTTP ${response.status}`)
   }
-  return answer.parse(await response.json())
+  return answer.parse(body)
 }
 
 const question = <T>(
@@ -47,7 +51,7 @@ const question = <T>(
   const params = { dataset, filter: filters.map(formatFilter), type: types, ...options }
   return queryOptions({
     queryKey: [path, params],
-    queryFn: ({ signal }) => get(path, answer, params, signal),
+    queryFn: (context) => get(path, answer, params, context),
     // Keep the old numbers on screen until the new ones arrive.
     placeholderData: keepPreviousData,
   })
@@ -55,14 +59,14 @@ const question = <T>(
 
 export const datasetsQuery = queryOptions({
   queryKey: ['datasets'],
-  queryFn: ({ signal }) => get('datasets', datasetsAnswer, {}, signal),
+  queryFn: (context) => get('datasets', datasetsAnswer, {}, context),
 })
 
 /** What the OSM wiki says about a key and its values. */
 export const docsQuery = (key: string) =>
   queryOptions({
     queryKey: ['docs', key],
-    queryFn: ({ signal }) => get('docs', docsAnswer, { key }, signal),
+    queryFn: (context) => get('docs', docsAnswer, { key }, context),
   })
 
 export const countQuery = (selection: Selection) => question('count', countAnswer, selection)
@@ -91,6 +95,6 @@ export const tagsQuery = (selection: Selection, options: { limit: number }) =>
 export const searchQuery = (dataset: string, options: { text: string; limit: number }) =>
   queryOptions({
     queryKey: ['search', dataset, options],
-    queryFn: ({ signal }) => get('search', searchAnswer, { dataset, ...options }, signal),
+    queryFn: (context) => get('search', searchAnswer, { dataset, ...options }, context),
     placeholderData: keepPreviousData,
   })

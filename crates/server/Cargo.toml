@@ -16,7 +16,7 @@ schemars.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 tagfacets-core = { path = "../core", features = ["schema"] }
-tokio = { version = "1", features = ["macros", "net", "rt-multi-thread", "signal", "sync"] }
+tokio = { version = "1", features = ["macros", "net", "rt-multi-thread", "signal", "sync", "time"] }
 tower-http = { version = "0.7", features = ["compression-gzip", "cors", "fs"] }
 
 [dev-dependencies]

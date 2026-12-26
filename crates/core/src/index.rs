@@ -222,11 +222,16 @@ impl Index {
         Ok(index)
     }
 
+    /// The checksum that the file states. Files with the same content have the same one.
+    #[must_use]
+    pub fn checksum(&self) -> u64 {
+        self.map[16..CHECKED_FROM].try_into().map_or(0, u64::from_le_bytes)
+    }
+
     /// Read the whole file and compare it with its checksum.
     pub fn verify(&self) -> Result<()> {
-        let stored = u64::from_le_bytes(self.map[16..CHECKED_FROM].try_into()?);
         let actual = u64::from(crc32fast::hash(&self.map[CHECKED_FROM..]));
-        ensure!(stored == actual, "the checksum does not match, the file is damaged");
+        ensure!(self.checksum() == actual, "the checksum does not match, the file is damaged");
         Ok(())
     }
 

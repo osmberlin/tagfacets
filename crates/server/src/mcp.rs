@@ -11,14 +11,14 @@ use tagfacets_core::query::{Breakdown, ItemBreakdown, Keys, Matrix, Tags};
 
 use crate::service::{
     About, BreakdownRequest, Count, CountRequest, DatasetList, Datasets, DocsRequest, Error, ItemsRequest,
-    KeysRequest, MatrixRequest, SearchRequest, TagList, TagsRequest,
+    KeysRequest, Library, MatrixRequest, SearchRequest, TagList, TagsRequest,
 };
 use crate::wiki::KeyDocs;
 
 /// Answers MCP requests from the open datasets.
 #[derive(Clone)]
 pub struct Tools {
-    datasets: Arc<Datasets>,
+    library: Arc<Library>,
 }
 
 type Answer<T> = Result<Json<T>, String>;
@@ -29,7 +29,7 @@ impl Tools {
         R: Send + 'static,
         A: Send + 'static,
     {
-        let answer = self.datasets.clone().ask(request, answer).await;
+        let answer = self.library.ask(self.library.current(), request, answer).await;
         answer.map(Json).map_err(|error| match error {
             Error::UnknownDataset(_) => format!("{error}, see list_datasets"),
             _ => error.to_string(),
@@ -42,7 +42,7 @@ impl Tools {
     /// List the datasets: region, time of the data, and number of objects.
     #[tool(annotations(read_only_hint = true, open_world_hint = false))]
     async fn list_datasets(&self) -> Json<DatasetList> {
-        Json(self.datasets.list())
+        Json(self.library.current().list())
     }
 
     /// Count the objects that match any combination of tag conditions.
@@ -118,7 +118,7 @@ impl ServerHandler for Tools {}
 
 /// The MCP endpoint for the HTTP server. `hosts` are allowed in addition to local names.
 pub fn http_service(
-    datasets: Arc<Datasets>,
+    library: Arc<Library>,
     hosts: Vec<String>,
 ) -> StreamableHttpService<Tools, LocalSessionManager> {
     let mut config = StreamableHttpServerConfig::default();
@@ -126,11 +126,12 @@ pub fn http_service(
     config.legacy_session_mode = false;
     config.json_response = true;
     config.allowed_hosts.extend(hosts);
-    StreamableHttpService::new(move || Ok(Tools { datasets: datasets.clone() }), Arc::default(), config)
+    StreamableHttpService::new(move || Ok(Tools { library: library.clone() }), Arc::default(), config)
 }
 
 /// Speak MCP over standard input and output until the client disconnects.
-pub async fn serve_stdio(datasets: Arc<Datasets>) -> Result<()> {
-    Tools { datasets }.serve(rmcp::transport::stdio()).await?.waiting().await?;
+pub async fn serve_stdio(library: Arc<Library>) -> Result<()> {
+    tokio::spawn(library.clone().follow());
+    Tools { library }.serve(rmcp::transport::stdio()).await?.waiting().await?;
     Ok(())
 }

@@ -7,31 +7,32 @@ use std::sync::Arc;
 use anyhow::Result;
 use axum::extract::{FromRequestParts, State};
 use axum::http::request::Parts;
-use axum::http::{HeaderValue, StatusCode, header};
+use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::middleware::map_response;
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, get_service};
 use axum::{Json, Router};
-use serde::Serialize;
 use serde::de::DeserializeOwned;
+use serde::{Deserialize, Serialize};
 use tokio::signal::unix::{SignalKind, signal};
 use tower_http::compression::CompressionLayer;
 use tower_http::cors::CorsLayer;
 use tower_http::services::{ServeDir, ServeFile};
 
 use crate::mcp;
-use crate::service::{Datasets, Error};
+use crate::service::{Datasets, Error, Library};
 
 /// Serve until Ctrl-C or, as containers and service managers do it, SIGTERM.
 pub async fn serve(
-    datasets: Arc<Datasets>,
+    library: Arc<Library>,
     app: Option<PathBuf>,
     listen: SocketAddr,
     hosts: Vec<String>,
 ) -> Result<()> {
     let listener = tokio::net::TcpListener::bind(listen).await?;
     eprintln!("listening on http://{}", listener.local_addr()?);
-    let router = router(datasets, app.as_deref(), hosts);
+    tokio::spawn(library.clone().follow());
+    let router = router(library, app.as_deref(), hosts);
     axum::serve(listener, router).with_graceful_shutdown(shutdown()).await?;
     Ok(())
 }
@@ -53,9 +54,9 @@ async fn shutdown() {
 }
 
 /// All routes. `app` is the folder of the built web app, `hosts` are extra host names for MCP.
-fn router(datasets: Arc<Datasets>, app: Option<&Path>, hosts: Vec<String>) -> Router {
+fn router(library: Arc<Library>, app: Option<&Path>, hosts: Vec<String>) -> Router {
     let api = Router::new()
-        .route("/datasets", get(async |State(d): State<Arc<Datasets>>| Json(d.list())))
+        .route("/datasets", question(|datasets, _: &NoParams| Ok(datasets.list())))
         .route("/count", question(Datasets::count))
         .route("/breakdown", question(Datasets::breakdown))
         .route("/items", question(Datasets::items))
@@ -65,10 +66,10 @@ fn router(datasets: Arc<Datasets>, app: Option<&Path>, hosts: Vec<String>) -> Ro
         .route("/search", question(Datasets::search))
         .route("/docs", question(Datasets::docs))
         .fallback(async || problem(StatusCode::NOT_FOUND, "there is no such endpoint"))
-        .with_state(datasets.clone())
+        .with_state(library.clone())
         // The data is public and read-only, so any website may use it.
         .layer(CorsLayer::permissive());
-    let mut router = Router::new().nest("/api", api).nest_service("/mcp", mcp::http_service(datasets, hosts));
+    let mut router = Router::new().nest("/api", api).nest_service("/mcp", mcp::http_service(library, hosts));
     if let Some(app) = app {
         // Unknown paths get the app, which does its own routing.
         let files = ServeDir::new(app).fallback(ServeFile::new(app.join("index.html")));
@@ -89,25 +90,41 @@ async fn keep_forever(mut response: Response) -> Response {
     response
 }
 
+/// The parameters of a question that has none.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct NoParams {}
+
 /// A GET route that reads its parameters from the query string and answers with JSON.
-fn question<R, A>(answer: fn(&Datasets, &R) -> Result<A, Error>) -> axum::routing::MethodRouter<Arc<Datasets>>
+///
+/// Browsers may keep an answer but ask each time whether it still holds. That costs no computation, and a
+/// page never mixes numbers from before and after an update.
+fn question<R, A>(answer: fn(&Datasets, &R) -> Result<A, Error>) -> axum::routing::MethodRouter<Arc<Library>>
 where
     R: DeserializeOwned + Send + 'static,
     A: Serialize + Send + 'static,
 {
-    get(async move |State(datasets): State<Arc<Datasets>>, Params(request): Params<R>| {
-        match datasets.ask(request, answer).await {
-            Ok(answer) => {
-                let cache = (header::CACHE_CONTROL, HeaderValue::from_static("public, max-age=300"));
-                ([cache], Json(answer)).into_response()
-            }
+    get(async move |State(library): State<Arc<Library>>, headers: HeaderMap, Params(request): Params<R>| {
+        let datasets = library.current();
+        // Weak, because the same answer can go out compressed or not.
+        let version = format!("W/\"{}\"", datasets.version());
+        let known = headers.get_all(header::IF_NONE_MATCH).iter().filter_map(|tags| tags.to_str().ok());
+        let is_known = known.flat_map(|tags| tags.split(',')).any(|tag| tag.trim() == version);
+        let caching = [(header::CACHE_CONTROL, "public, no-cache".to_owned()), (header::ETAG, version)];
+        if is_known {
+            let vary = [(header::VARY, "accept-encoding")];
+            return (StatusCode::NOT_MODIFIED, caching, vary).into_response();
+        }
+        match library.ask(datasets, request, answer).await {
+            Ok(answer) => (caching, Json(answer)).into_response(),
+            Err(Error::Crashed) => problem(StatusCode::INTERNAL_SERVER_ERROR, &Error::Crashed.to_string()),
             Err(error) => {
                 let status = match error {
                     Error::UnknownDataset(_) => StatusCode::NOT_FOUND,
-                    Error::TooMuch(_) => StatusCode::BAD_REQUEST,
-                    Error::Crashed => StatusCode::INTERNAL_SERVER_ERROR,
+                    _ => StatusCode::BAD_REQUEST,
                 };
-                problem(status, &error.to_string())
+                // The version tells a client that its list of datasets may be old.
+                (caching, problem(status, &error.to_string())).into_response()
             }
         }
     })
@@ -142,10 +159,10 @@ mod tests {
     use super::*;
 
     /// A small handmade extract: `tests/data/README.md` says what is in it.
-    fn example(folder: &Path) -> Datasets {
+    fn example(folder: &Path) -> Library {
         let pbf = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/paths.osm.pbf");
         tagfacets_core::build::build(&pbf, &folder.join("paths.tagfacets"), "paths", |_| {}).unwrap();
-        Datasets::open(folder).unwrap()
+        Library::open(folder).unwrap()
     }
 
     async fn send(request: Request<Body>) -> (StatusCode, Value) {
@@ -156,8 +173,8 @@ mod tests {
         let wiki =
             json!({ "keys": { "surface": { "projects": 61, "en": page("Key:surface"), "values": values } } });
         std::fs::write(folder.path().join("wiki.json"), wiki.to_string()).unwrap();
-        let datasets = Arc::new(example(folder.path()));
-        let response = router(datasets, None, Vec::new()).oneshot(request).await.unwrap();
+        let library = Arc::new(example(folder.path()));
+        let response = router(library, None, Vec::new()).oneshot(request).await.unwrap();
         let status = response.status();
         let body = response.into_body().collect().await.unwrap().to_bytes();
         (status, serde_json::from_slice(&body).unwrap_or(Value::Null))
@@ -169,10 +186,10 @@ mod tests {
         std::fs::create_dir(folder.path().join("assets")).unwrap();
         std::fs::write(folder.path().join("index.html"), "page").unwrap();
         std::fs::write(folder.path().join("assets/app-1a2b.js"), "script").unwrap();
-        let datasets = Arc::new(example(folder.path()));
+        let library = Arc::new(example(folder.path()));
         let ask = async |path: &str| {
             let request = Request::get(path).body(Body::empty()).unwrap();
-            let router = router(datasets.clone(), Some(folder.path()), Vec::new());
+            let router = router(library.clone(), Some(folder.path()), Vec::new());
             let response = router.oneshot(request).await.unwrap();
             let cached = response.headers().contains_key(header::CACHE_CONTROL);
             (response.status().as_u16(), cached)
@@ -224,6 +241,84 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn takes_over_new_files_but_no_damaged_ones() {
+        let folder = tempfile::tempdir().unwrap();
+        let library = Arc::new(example(folder.path()));
+        let ask = async |known: Option<&str>| {
+            let mut request = Request::get("/api/count?dataset=paths");
+            if let Some(version) = known {
+                request = request.header(header::IF_NONE_MATCH, version);
+            }
+            let router = router(library.clone(), None, Vec::new());
+            let response = router.oneshot(request.body(Body::empty()).unwrap()).await.unwrap();
+            let version = response.headers()[header::ETAG].to_str().unwrap().to_owned();
+            (response.status().as_u16(), version)
+        };
+        let (_, first) = ask(None).await;
+        assert_eq!(ask(Some(&first)).await, (304, first.clone()));
+        assert!(!library.refresh().unwrap(), "nothing changed");
+
+        // The same data again: another file, but no reason to ask again.
+        let index = folder.path().join("paths.tagfacets");
+        let copy = std::fs::read(&index).unwrap();
+        let replace = |content: &[u8]| {
+            std::fs::write(folder.path().join("new"), content).unwrap();
+            std::fs::rename(folder.path().join("new"), &index).unwrap();
+        };
+        replace(&copy);
+        assert!(library.refresh().unwrap());
+        assert_eq!(ask(Some(&first)).await.0, 304);
+
+        // A replacement that cannot be used. The last byte is padding, so this one is only found by
+        // reading everything.
+        let mut damaged = copy.clone();
+        let last = damaged.len() - 9;
+        damaged[last] ^= 1;
+        for unusable in [&damaged[..], &copy[..copy.len() / 2], b"TAGFACET"] {
+            replace(unusable);
+            assert!(!library.refresh().unwrap());
+            assert_eq!(ask(Some(&first)).await.0, 304, "the old file still answers");
+            assert!(Library::open(folder.path()).is_err(), "a restart does not use it either");
+        }
+
+        // It does not keep other files from being taken over.
+        std::fs::write(folder.path().join("more.tagfacets"), &copy).unwrap();
+        std::fs::write(folder.path().join("broken.tagfacets"), &damaged).unwrap();
+        std::os::unix::fs::symlink("nowhere", folder.path().join("link.tagfacets")).unwrap();
+        assert!(library.refresh().unwrap());
+        let ids = || library.current().list().datasets.into_iter().map(|d| d.id).collect::<Vec<_>>();
+        assert_eq!(ids(), ["more", "paths"]);
+        let (status, second) = ask(Some(&first)).await;
+        assert_eq!(status, 200);
+        assert_ne!(first, second);
+        assert!(!library.refresh().unwrap(), "unusable files are no news");
+
+        std::fs::write(
+            folder.path().join("wiki.json"),
+            r#"{ "keys": { "surface": { "projects": 1, "values": {} } } }"#,
+        )
+        .unwrap();
+        assert!(library.refresh().unwrap());
+        let (_, with_wiki) = ask(None).await;
+        assert_ne!(second, with_wiki);
+        std::fs::write(folder.path().join("wiki.json"), "{ \"keys\": {").unwrap();
+        assert!(!library.refresh().unwrap());
+        assert_eq!(ask(None).await.1, with_wiki, "the old descriptions stay");
+
+        for file in ["more.tagfacets", "broken.tagfacets", "link.tagfacets", "wiki.json"] {
+            std::fs::remove_file(folder.path().join(file)).unwrap();
+        }
+        replace(&copy);
+        assert!(library.refresh().unwrap());
+        assert_eq!(ask(None).await, (200, first));
+        std::fs::remove_file(&index).unwrap();
+        assert!(library.refresh().is_err(), "an empty folder is a mistake");
+        std::fs::write(folder.path().join("broken.tagfacets"), &damaged).unwrap();
+        assert!(library.refresh().is_err(), "and so is one without a usable file");
+        assert_eq!(ids(), ["paths"]);
+    }
+
+    #[tokio::test]
     async fn quotes_the_wiki() {
         let (_, docs) = api("/docs?key=surface").await;
         assert_eq!(docs["key"]["projects"], 61);
@@ -272,10 +367,10 @@ mod tests {
     fn skips_unusable_files() {
         let folder = tempfile::tempdir().unwrap();
         std::fs::write(folder.path().join("old.tagfacets"), "TAGFACET").unwrap();
-        assert!(Datasets::open(folder.path()).is_err(), "nothing usable");
+        assert!(Library::open(folder.path()).is_err(), "nothing usable");
         let pbf = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/paths.osm.pbf");
         tagfacets_core::build::build(&pbf, &folder.path().join("paths.tagfacets"), "paths", |_| {}).unwrap();
-        assert_eq!(Datasets::open(folder.path()).unwrap().list().datasets.len(), 1);
+        assert_eq!(Library::open(folder.path()).unwrap().current().list().datasets.len(), 1);
     }
 
     async fn mcp(method: &str, params: Value) -> Value {

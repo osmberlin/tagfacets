@@ -3,8 +3,12 @@
 //! Unknown parameters are errors: a misspelled `filter` would otherwise give a plausible but wrong
 //! number.
 
-use std::path::Path;
-use std::sync::Arc;
+use std::collections::BTreeMap;
+use std::hash::{DefaultHasher, Hash, Hasher};
+use std::os::unix::fs::MetadataExt;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, LazyLock, Mutex, PoisonError, RwLock};
+use std::time::{Duration, Instant, SystemTime};
 
 use anyhow::{Context, Result, ensure};
 use schemars::JsonSchema;
@@ -16,6 +20,9 @@ use tokio::sync::Semaphore;
 
 use crate::wiki::{KeyDocs, Wiki};
 
+const INDEX_ENDING: &str = ".tagfacets";
+const WIKI: &str = "wiki.json";
+
 const MAX_LIST: usize = 1000;
 const MAX_MATRIX: usize = 50;
 const MAX_FILTERS: usize = 20;
@@ -23,11 +30,44 @@ const MAX_FILTERS: usize = 20;
 /// them slower.
 const MAX_PARALLEL: usize = 4;
 
-/// All open index files, by dataset id, and the wiki descriptions.
+/// How often to look for new files.
+const LOOK_EVERY: Duration = Duration::from_secs(30);
+/// How long to wait before reading an unusable file again. It may have been a passing problem.
+const RETRY_AFTER: Duration = Duration::from_secs(300);
+
+/// The open index files by dataset id, and the wiki descriptions. Never changes: new files make a new one,
+/// see [`Library`].
 pub struct Datasets {
-    indexes: Vec<(String, Index)>,
-    wiki: Wiki,
+    indexes: Vec<(String, Arc<Index>)>,
+    wiki: Arc<Wiki>,
+    version: String,
+}
+
+/// The datasets in a folder. Follows changes in the folder while questions run.
+pub struct Library {
+    folder: PathBuf,
+    current: RwLock<Arc<Datasets>>,
+    files: Mutex<BTreeMap<String, KnownFile>>,
     turns: Arc<Semaphore>,
+}
+
+/// A file as it was when the server last read it.
+struct KnownFile {
+    state: Option<FileState>,
+    /// The last usable content. Stays when the file is replaced by an unusable one.
+    content: Option<Content>,
+    /// When reading it failed, if it did.
+    failed: Option<Instant>,
+}
+
+/// Size, time of change and number of a file. Differs when a file was replaced.
+type FileState = (u64, SystemTime, u64);
+
+#[derive(Clone)]
+enum Content {
+    Index(Arc<Index>),
+    /// With a hash of the text.
+    Wiki(Arc<Wiki>, u64),
 }
 
 /// Why a question has no answer.
@@ -253,58 +293,37 @@ pub struct About<T> {
 }
 
 impl Datasets {
-    /// Open every `*.tagfacets` file in `folder`. Reports files that cannot be used and skips them.
-    pub fn open(folder: &Path) -> Result<Self> {
-        let mut datasets = Vec::new();
-        for entry in std::fs::read_dir(folder).with_context(|| format!("reading {}", folder.display()))? {
-            let path = entry?.path();
-            if path.extension().is_some_and(|e| e == "tagfacets") {
-                let id = path.file_stem().unwrap_or_default().to_string_lossy().into_owned();
-                match Index::open(&path) {
-                    Ok(index) => datasets.push((id, index)),
-                    Err(error) => eprintln!("skipping {}: {error:#}", path.display()),
+    /// The usable ones among `files`.
+    fn of(files: &BTreeMap<String, KnownFile>) -> Self {
+        let mut indexes = Vec::new();
+        let mut wiki = Arc::default();
+        let mut version = DefaultHasher::new();
+        program_hash().hash(&mut version);
+        for (name, file) in files {
+            match &file.content {
+                Some(Content::Index(index)) => {
+                    let id = name.strip_suffix(INDEX_ENDING).unwrap_or(name);
+                    (id, index.checksum()).hash(&mut version);
+                    indexes.push((id.to_owned(), index.clone()));
                 }
+                Some(Content::Wiki(found, hash)) => {
+                    hash.hash(&mut version);
+                    wiki = found.clone();
+                }
+                None => {}
             }
         }
-        ensure!(
-            !datasets.is_empty(),
-            "{} holds no usable *.tagfacets file, run `build` first",
-            folder.display()
-        );
-        datasets.sort_by(|(a, _), (b, _)| a.cmp(b));
-        let turns = Arc::new(Semaphore::new(MAX_PARALLEL));
-        let wiki = Wiki::open(folder).unwrap_or_else(|error| {
-            eprintln!("continuing without descriptions: {error:#}");
-            Wiki::default()
-        });
-        Ok(Self { indexes: datasets, wiki, turns })
+        Self { indexes, wiki, version: format!("{:016x}", version.finish()) }
     }
 
-    /// Answer a question on a thread for computations, when it is its turn.
-    pub async fn ask<R, A>(
-        self: Arc<Self>,
-        request: R,
-        answer: fn(&Self, &R) -> Result<A, Error>,
-    ) -> Result<A, Error>
-    where
-        R: Send + 'static,
-        A: Send + 'static,
-    {
-        // A client that gives up while waiting drops this future, and its question is never asked.
-        let turn = self.turns.clone().acquire_owned().await.map_err(|_| Error::Crashed)?;
-        let task = tokio::task::spawn_blocking(move || {
-            let _turn = turn;
-            answer(&self, &request)
-        });
-        task.await.unwrap_or_else(|error| {
-            eprintln!("a query crashed: {error}");
-            Err(Error::Crashed)
-        })
+    /// Changes whenever an answer could change: with the data, the wiki texts and the program.
+    pub fn version(&self) -> &str {
+        &self.version
     }
 
     fn index(&self, id: &str) -> Result<&Index, Error> {
         let found = self.indexes.iter().find(|(name, _)| name == id);
-        found.map(|(_, index)| index).ok_or_else(|| Error::UnknownDataset(id.to_owned()))
+        found.map(|(_, index)| &**index).ok_or_else(|| Error::UnknownDataset(id.to_owned()))
     }
 
     fn select(&self, id: &str, types: &[ObjectType], filters: &[Filter]) -> Result<Selection<'_>, Error> {
@@ -386,6 +405,154 @@ impl Datasets {
     pub fn search(&self, r: &SearchRequest) -> Result<TagList, Error> {
         Ok(TagList { tags: query::search_tags(self.index(&r.dataset)?, page(&r.text, r.limit)?) })
     }
+}
+
+impl Library {
+    /// Open the datasets in `folder`. Reports files that cannot be used and skips them.
+    pub fn open(folder: &Path) -> Result<Self> {
+        let mut files = BTreeMap::new();
+        read_changes(folder, &mut files)?;
+        let datasets = Datasets::of(&files);
+        ensure!(
+            !datasets.indexes.is_empty(),
+            "{} holds no usable *{INDEX_ENDING} file, run `build` first",
+            folder.display()
+        );
+        Ok(Self {
+            folder: folder.to_owned(),
+            current: RwLock::new(Arc::new(datasets)),
+            files: Mutex::new(files),
+            turns: Arc::new(Semaphore::new(MAX_PARALLEL)),
+        })
+    }
+
+    /// The datasets as they are now. Keep the result while answering one question: all of its numbers
+    /// then come from the same files.
+    pub fn current(&self) -> Arc<Datasets> {
+        self.current.read().unwrap_or_else(PoisonError::into_inner).clone()
+    }
+
+    /// Take over new, changed and removed files. The current content of a file stays when its replacement
+    /// cannot be used. Returns whether anything was taken over.
+    pub fn refresh(&self) -> Result<bool> {
+        let mut files = self.files.lock().unwrap_or_else(PoisonError::into_inner);
+        let changed = read_changes(&self.folder, &mut files)?;
+        if changed {
+            let datasets = Arc::new(Datasets::of(&files));
+            ensure!(!datasets.indexes.is_empty(), "no index file is usable any more, keeping the last ones");
+            *self.current.write().unwrap_or_else(PoisonError::into_inner) = datasets;
+        }
+        Ok(changed)
+    }
+
+    /// Call [`Library::refresh`] again and again.
+    pub async fn follow(self: Arc<Self>) {
+        loop {
+            tokio::time::sleep(LOOK_EVERY).await;
+            let library = self.clone();
+            match tokio::task::spawn_blocking(move || library.refresh()).await {
+                Ok(Ok(false)) => {}
+                Ok(Ok(true)) => eprintln!("now answering from the new files"),
+                Ok(Err(error)) => eprintln!("cannot look for new files: {error:#}"),
+                Err(error) => eprintln!("looking for new files crashed: {error}"),
+            }
+        }
+    }
+
+    /// Answer a question about `datasets` on a thread for computations, when it is its turn.
+    pub async fn ask<R, A>(
+        &self,
+        datasets: Arc<Datasets>,
+        request: R,
+        answer: fn(&Datasets, &R) -> Result<A, Error>,
+    ) -> Result<A, Error>
+    where
+        R: Send + 'static,
+        A: Send + 'static,
+    {
+        // A client that gives up while waiting drops this future, and its question is never asked.
+        let turn = self.turns.clone().acquire_owned().await.map_err(|_| Error::Crashed)?;
+        let task = tokio::task::spawn_blocking(move || {
+            let _turn = turn;
+            answer(&datasets, &request)
+        });
+        task.await.unwrap_or_else(|error| {
+            eprintln!("a query crashed: {error}");
+            Err(Error::Crashed)
+        })
+    }
+}
+
+/// Read the files in `folder` that are not in `files` as they are now. Returns whether the usable content
+/// is another one.
+fn read_changes(folder: &Path, files: &mut BTreeMap<String, KnownFile>) -> Result<bool> {
+    let mut found = Vec::new();
+    for entry in std::fs::read_dir(folder).with_context(|| format!("reading {}", folder.display()))? {
+        let name = entry?.file_name().to_string_lossy().into_owned();
+        if name.ends_with(INDEX_ENDING) || name == WIKI {
+            found.push(name);
+        }
+    }
+    ensure!(found.iter().any(|name| name != WIKI), "{} holds no index file", folder.display());
+
+    let mut changed = false;
+    files.retain(|name, file| {
+        let stays = found.contains(name);
+        changed |= !stays && file.content.is_some();
+        stays
+    });
+    for name in found {
+        let path = folder.join(&name);
+        let state = state_of(&path);
+        let known = files.get(&name);
+        if known.is_some_and(|file| {
+            file.state == state && file.failed.is_none_or(|since| since.elapsed() < RETRY_AFTER)
+        }) {
+            continue;
+        }
+        let file = match read(&path) {
+            Ok(content) => {
+                changed = true;
+                KnownFile { state, content: Some(content), failed: None }
+            }
+            Err(error) => {
+                let previous = known.and_then(|file| file.content.clone());
+                let instead =
+                    if previous.is_some() { "keeping the one before" } else { "going on without it" };
+                eprintln!("{error:#}, {instead}");
+                KnownFile { state, content: previous, failed: Some(Instant::now()) }
+            }
+        };
+        files.insert(name, file);
+    }
+    Ok(changed)
+}
+
+/// `None` if the file is not there, for example behind a broken link.
+fn state_of(path: &Path) -> Option<FileState> {
+    let about = std::fs::metadata(path).ok()?;
+    Some((about.len(), about.modified().ok()?, about.ino()))
+}
+
+fn read(path: &Path) -> Result<Content> {
+    if path.ends_with(WIKI) {
+        let (wiki, hash) = Wiki::open(path)?;
+        return Ok(Content::Wiki(Arc::new(wiki), hash));
+    }
+    let index = Index::open(path)?;
+    // Reads the whole file, so the first questions also find it in memory.
+    index.verify().with_context(|| format!("{} is not a usable index", path.display()))?;
+    Ok(Content::Index(Arc::new(index)))
+}
+
+/// Differs between builds of this program. A new build may answer the same question differently.
+fn program_hash() -> u64 {
+    static HASH: LazyLock<u64> = LazyLock::new(|| {
+        let mut hash = DefaultHasher::new();
+        std::env::current_exe().and_then(std::fs::read).unwrap_or_default().hash(&mut hash);
+        hash.finish()
+    });
+    *HASH
 }
 
 fn page(text: &str, limit: usize) -> Result<Page<'_>, Error> {

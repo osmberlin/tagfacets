@@ -4,6 +4,7 @@
 //! without it the server answers all counting questions and knows no descriptions.
 
 use std::collections::HashMap;
+use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::Path;
 
 use anyhow::{Context, Result};
@@ -55,14 +56,14 @@ pub struct KeyDocs {
 }
 
 impl Wiki {
-    /// Read `wiki.json` in `folder`, if there is one.
-    pub fn open(folder: &Path) -> Result<Self> {
-        let path = folder.join("wiki.json");
-        if !path.exists() {
-            return Ok(Self::default());
-        }
-        let text = std::fs::read(&path).with_context(|| format!("reading {}", path.display()))?;
-        serde_json::from_slice(&text).with_context(|| format!("{} has the wrong form", path.display()))
+    /// Read a `wiki.json`. The number differs when its content does.
+    pub fn open(path: &Path) -> Result<(Self, u64)> {
+        let text = std::fs::read(path).with_context(|| format!("reading {}", path.display()))?;
+        let mut hash = DefaultHasher::new();
+        text.hash(&mut hash);
+        let wiki = serde_json::from_slice(&text)
+            .with_context(|| format!("{} has the wrong form", path.display()))?;
+        Ok((wiki, hash.finish()))
     }
 
     /// Look up a key: all its values, or only `value`.

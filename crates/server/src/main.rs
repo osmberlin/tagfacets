@@ -12,7 +12,7 @@ use std::time::Instant;
 
 use anyhow::{Result, ensure};
 use clap::{Args, Parser, Subcommand};
-use service::Datasets;
+use service::Library;
 use tagfacets_core::query::{self, Page};
 use tagfacets_core::{Filter, Index, ObjectType, build};
 
@@ -42,7 +42,8 @@ enum Command {
     },
     /// Serve the HTTP API, the MCP endpoint and the web app.
     Serve {
-        /// Folder with index files (`*.tagfacets`). The file name becomes the dataset id.
+        /// Folder with index files (`*.tagfacets`). The file name becomes the dataset id. New files are
+        /// used without a restart. Replace a file by renaming, never write into it.
         #[arg(long, default_value = "data")]
         data: PathBuf,
         /// Folder with the built web app.
@@ -102,10 +103,10 @@ fn main() -> Result<()> {
         }
         Command::Verify { index } => Index::open(&index)?.verify()?,
         Command::Serve { data, app, listen, hosts } => {
-            let datasets = Arc::new(Datasets::open(&data)?);
-            block_on(http::serve(datasets, app, listen, hosts))?;
+            let library = Arc::new(Library::open(&data)?);
+            block_on(http::serve(library, app, listen, hosts))?;
         }
-        Command::Mcp { data } => block_on(mcp::serve_stdio(Arc::new(Datasets::open(&data)?)))?,
+        Command::Mcp { data } => block_on(mcp::serve_stdio(Arc::new(Library::open(&data)?)))?,
         Command::Query(q) => run_query(&q)?,
     }
     Ok(())
