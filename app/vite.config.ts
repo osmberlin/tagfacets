@@ -5,8 +5,7 @@ import tailwindcss from '@tailwindcss/vite'
 import { tanstackRouter } from '@tanstack/router-plugin/vite'
 import viteReact from '@vitejs/plugin-react'
 import browserslistToEsbuild from 'browserslist-to-esbuild'
-import { searchForWorkspaceRoot } from 'vite'
-import { defineConfig } from 'vitest/config'
+import { defineConfig, searchForWorkspaceRoot } from 'vite'
 
 // `cargo run -- serve` in the repository root.
 const api = process.env.API_URL ?? 'http://127.0.0.1:8080'
@@ -36,5 +35,4 @@ export default defineConfig({
       ],
     },
   },
-  test: { environment: 'node' },
 })

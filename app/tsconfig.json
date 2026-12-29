@@ -1,7 +1,7 @@
 {
   // Soft-aligned to total-typescript bundler/dom (no extends): https://github.com/total-typescript/tsconfig
   // Intentionally NOT adopted:
-  //   noUnusedLocals / noUnusedParameters — delegated to oxlint; avoid duplicate signal with tsc
+  //   noUnusedLocals / noUnusedParameters — delegated to `bun lint`; avoid duplicate signal with tsc
   // Never install or extend @total-typescript/tsconfig — keep settings inlined with these comments.
   "include": ["**/*.ts", "**/*.tsx", "vite.config.ts"],
   "exclude": ["node_modules", "dist"],
@@ -10,7 +10,7 @@
     "lib": ["ES2025", "DOM", "DOM.Iterable"],
     "jsx": "react-jsx",
     "module": "ESNext",
-    "types": ["vite/client", "bun-types", "web"],
+    "types": ["vite/client", "bun-types", "bun-types/vitest", "web"],
 
     "moduleResolution": "bundler",
     "moduleDetection": "force",
