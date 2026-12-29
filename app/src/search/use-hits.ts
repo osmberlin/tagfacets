@@ -47,13 +47,11 @@ export const useHits = (all: Selection, text: string) => {
     })),
   })
   const together = candidates
-    .map(
-      (filters, at): Hit => ({
-        id: `together ${JSON.stringify(filters)}`,
-        filters,
-        count: (counts[at] && fresh(counts[at])?.total) ?? 0,
-      }),
-    )
+    .map((filters, at): Hit => ({
+      id: `together ${JSON.stringify(filters)}`,
+      filters,
+      count: (counts[at] && fresh(counts[at])?.total) ?? 0,
+    }))
     .filter(({ count }) => count > 0)
     .toSorted((a, b) => b.count - a.count)
     .slice(0, 3)

@@ -51,14 +51,12 @@ const useRows = (
       }),
     ),
   )
-  const rows = ids.map(
-    (id): SharesRow => ({
-      id,
-      counts: lists.map((list, at) =>
-        list.loaded ? (list.counts.get(id) ?? rare(id, at)) : undefined,
-      ),
-    }),
-  )
+  const rows = ids.map((id): SharesRow => ({
+    id,
+    counts: lists.map((list, at) =>
+      list.loaded ? (list.counts.get(id) ?? rare(id, at)) : undefined,
+    ),
+  }))
   return { rows, hasMore: ranked.length > limit }
 }
 
@@ -68,14 +66,12 @@ export const useKeyShares = (selections: Selection[], limit: number) => {
     queries: selections.map((selection) => keysQuery(selection, { limit: LONGEST })),
   })
   const answers = queries.map(fresh)
-  const lists = answers.map(
-    (data): ShareList => ({
-      loaded: data !== undefined,
-      total: data?.total ?? 0,
-      complete: !data || data.distinct <= data.keys.length,
-      counts: new Map(data?.keys.map(({ key, count }) => [key, count])),
-    }),
-  )
+  const lists = answers.map((data): ShareList => ({
+    loaded: data !== undefined,
+    total: data?.total ?? 0,
+    complete: !data || data.distinct <= data.keys.length,
+    counts: new Map(data?.keys.map(({ key, count }) => [key, count])),
+  }))
   // A key that every selection asks for is always at 100 %.
   const required = selections.map(({ filters }) => requiredKeys(filters))
   const everywhere = new Set(
@@ -102,14 +98,12 @@ export const useValueShares = (selections: Selection[], key: string, limit: numb
     queries: selections.map((selection) => breakdownQuery(selection, { key, limit: LONGEST })),
   })
   const answers = queries.map(fresh)
-  const lists = answers.map(
-    (data): ShareList => ({
-      loaded: data !== undefined,
-      total: data?.total ?? 0,
-      complete: !data || data.distinct <= data.values.length,
-      counts: new Map(data?.values.map(({ value, count }) => [value, count])),
-    }),
-  )
+  const lists = answers.map((data): ShareList => ({
+    loaded: data !== undefined,
+    total: data?.total ?? 0,
+    complete: !data || data.distinct <= data.values.length,
+    counts: new Map(data?.values.map(({ value, count }) => [value, count])),
+  }))
   const { rows, hasMore } = useRows(selections, lists, limit, (value) => ({
     key,
     kind: 'in',

@@ -12,11 +12,11 @@ import { FIRST_ENTRIES } from '@/analysis/page-queries'
 import { requiredKeys, withoutLast } from '@/analysis/selection'
 import { ShareOf } from '@/analysis/share-of'
 import {
+  type FilterTrait,
   filterTrait,
   noun,
   shareInWords,
   shareSentence,
-  type FilterTrait,
 } from '@/analysis/share-sentence'
 import { useAnalysis, useDataset } from '@/analysis/use-analysis'
 import { fresh } from '@/api/fresh'
