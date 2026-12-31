@@ -46,7 +46,6 @@ correctness = "warn"
 [lint.rules]
 "typescript/switch-exhaustiveness-check" = "error"
 "react/unsupported-syntax" = "error"
-"typescript/no-base-to-string" = "off" # `bun lint` 1.5.0 never finishes on a large `src/` with this rule
 "no-undef" = "off" # `bun check` finds these
 # On in Bun's defaults, but not part of our rules
 "jsx-a11y/*" = "off"
