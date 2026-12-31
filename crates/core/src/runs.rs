@@ -492,7 +492,7 @@ mod tests {
                 few.extend(start..start + rng.below(700));
             }
             let (list, selection) = (encode(&runs(&long)), runs(&few));
-            assert!(!List::new(&list).marks.is_empty());
+            assert_ne!(List::new(&list).marks.len(), 0);
             assert_eq!(positions(&List::new(&list).iter().collect::<Vec<_>>()), long);
             let both: BTreeSet<u32> = long.intersection(&few).copied().collect();
             assert_eq!(count_overlap(&selection, List::new(&list)), both.len() as u64);

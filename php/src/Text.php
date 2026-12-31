@@ -56,7 +56,12 @@ final class Text
                 $pattern .= '\x{307}?';
                 continue;
             }
-            $pattern .= $letter === 'i' ? '[iİ]' : preg_quote($letter, '/');
+            // Both cases by name: the pattern library may know fewer letters than PHP itself.
+            $pattern .= match (true) {
+                $letter === 'i' => '[iİ]',
+                strlen($letter) > 1 => '[' . $letter . mb_convert_case($letter, MB_CASE_UPPER_SIMPLE, 'UTF-8') . ']',
+                default => preg_quote($letter, '/'),
+            };
             $required = true;
         }
         if (!$required) {
