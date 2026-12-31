@@ -1,5 +1,7 @@
 # Plan
 
+The public site is an [experiment](release.md) with fixed data. What comes next depends on the answers to it. The list below continues with the branch `server`.
+
 ## Done
 
 - Index for a country from a PBF, exact answers for any combination of conditions
@@ -13,7 +15,7 @@
 ## Next
 
 - **Implied tags.** The explanation of a missing key could name the tags that imply it. `import-wiki.ts` would read `tags_implies` from the Taginfo wiki download. The field needs care: the English page of `highway=motorway` lists other tags than the German one.
-- **Hosting.** Open. The program is one file, needs the index files on disk and no database. Prices read on 2026-12-25, without VAT:
+- **Hosting of the server version.** Open. The program is one file, needs the index files on disk and no database. Prices read on 2026-12-25, without VAT:
 
   | Option                                 | Cost                                                   | Effort and speed                                                                                                                                                                                                |
   | -------------------------------------- | ------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

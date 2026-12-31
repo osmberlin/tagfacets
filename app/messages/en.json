@@ -308,5 +308,16 @@
     }
   ],
   "no_objects": "No object matches these conditions.",
-  "share_of": "Share of the {group}"
+  "share_of": "Share of the {group}",
+  "experiment_label": "Experiment",
+  "experiment_date": "Data from {date}. It does not update.",
+  "experiment_feedback": "Give feedback on GitHub",
+  "experiment_title": "This is an experiment",
+  "experiment_text": "We want to find out whether exact numbers for combinations of tags help in practice.",
+  "experiment_frozen": "The data is from {date} and does not update.",
+  "experiment_question": "Is this useful to you? What would you use it for, and what is missing?",
+  "footer_privacy": "No cookies, no tracking. Hosted by ALL-INKL.COM. For the history view, your browser loads data directly from Taginfo.",
+  "footer_imprint": "Contact, privacy and imprint (German)",
+  "footer_code": "Code and feedback on GitHub",
+  "query_too_broad": "It is too broad for this experiment. Add a condition or use a longer text."
 }

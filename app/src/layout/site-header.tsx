@@ -7,20 +7,30 @@ import { getLocale, locales, setLocale } from '@/paraglide/runtime'
 import { SHORTCUT, useSearchDialog } from '@/search/search-context'
 import { buttonClasses } from '@/shared/button'
 import { popoverClasses } from '@/shared/classes'
+import { ExperimentBar } from './experiment'
 import { Logo } from './logo'
 
-export const SiteHeader = ({ search = true }: { search?: boolean }) => (
-  <header className="flex items-center gap-3 border-b border-slate-200 bg-white px-4 py-3 sm:gap-6 sm:px-6">
-    <Link
-      to="/"
-      search={({ dataset, types }) => ({ dataset, types })}
-      className="rounded-md focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-blue-600"
-    >
-      <Logo />
-    </Link>
-    <div className="flex flex-1 justify-end sm:justify-center">{search && <SearchButton />}</div>
-    <LanguageMenu />
-  </header>
+type Props = {
+  search?: boolean
+  /** The start page has a longer text about the experiment instead. */
+  experiment?: boolean
+}
+
+export const SiteHeader = ({ search = true, experiment = true }: Props) => (
+  <>
+    {experiment && <ExperimentBar />}
+    <header className="flex items-center gap-3 border-b border-slate-200 bg-white px-4 py-3 sm:gap-6 sm:px-6">
+      <Link
+        to="/"
+        search={({ dataset, types }) => ({ dataset, types })}
+        className="rounded-md focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-blue-600"
+      >
+        <Logo />
+      </Link>
+      <div className="flex flex-1 justify-end sm:justify-center">{search && <SearchButton />}</div>
+      <LanguageMenu />
+    </header>
+  </>
 )
 
 const SearchButton = () => {

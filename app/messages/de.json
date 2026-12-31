@@ -308,5 +308,16 @@
     }
   ],
   "no_objects": "Auf diese Bedingungen passt kein Objekt.",
-  "share_of": "Anteil an {group}"
+  "share_of": "Anteil an {group}",
+  "experiment_label": "Experiment",
+  "experiment_date": "Daten vom {date}. Sie werden nicht aktualisiert.",
+  "experiment_feedback": "Feedback auf GitHub geben",
+  "experiment_title": "Das hier ist ein Experiment",
+  "experiment_text": "Wir wollen herausfinden, ob genaue Zahlen zu Tag-Kombinationen in der Praxis helfen.",
+  "experiment_frozen": "Die Daten sind vom {date} und werden nicht aktualisiert.",
+  "experiment_question": "Ist das nützlich für dich? Wofür würdest du es nutzen, und was fehlt?",
+  "footer_privacy": "Keine Cookies, kein Tracking. Gehostet bei ALL-INKL.COM. Für den Verlauf lädt dein Browser Daten direkt von Taginfo.",
+  "footer_imprint": "Kontakt, Datenschutz und Impressum",
+  "footer_code": "Code und Feedback auf GitHub",
+  "query_too_broad": "Sie ist zu breit für dieses Experiment. Füge eine Bedingung hinzu oder nimm einen längeren Text."
 }

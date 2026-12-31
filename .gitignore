@@ -8,3 +8,8 @@ dist
 app/src/paraglide
 app/project.inlang/cache
 *.tsbuildinfo
+/release
+*.osm.pbf
+*.db
+*.bz2
+.venv/

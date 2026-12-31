@@ -1,5 +1,7 @@
 # API and MCP
 
+This describes the Rust server. The public site answers the same questions under `/api` for its own app only, see [the differences](#the-public-site).
+
 All answers are exact counts of OSM objects (nodes, ways, relations) with at least one tag. Ways and relations are not split into areas and lines.
 
 ## Filters
@@ -65,6 +67,10 @@ curl 'http://127.0.0.1:8080/api/breakdown?dataset=berlin&filter=highway%3Dtrack&
 Errors have the form `{ "error": "…" }` with status 400 (wrong parameters, unknown ones included) or 404 (no such dataset). An unknown key or value is no error: it counts 0 objects. Keys that no object in the dataset has are listed as `unknown_keys`, because they are usually spelling mistakes.
 
 Answers have an `ETag` that changes when the data changes, for all questions at once. Send it back as `If-None-Match` to get a `304` without a body while your copy still holds.
+
+## The public site
+
+The PHP program of the [experiment](release.md) has the same endpoints and gives the same answers. It has no MCP server, and other websites cannot read its answers (no CORS). Please do not build on it: it can go away. A question that needs more than 10 seconds or too much memory gets a 422, for example all names that contain an "e". When too many slow questions come at once, it answers 503. `/verify` is for the release script.
 
 ## MCP
 

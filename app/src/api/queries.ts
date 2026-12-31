@@ -1,6 +1,7 @@
 import { keepPreviousData, type QueryFunctionContext, queryOptions } from '@tanstack/react-query'
 import { z } from 'zod'
 import { type Filter, formatFilter } from '@/filter/filter'
+import * as m from '@/paraglide/messages'
 import {
   breakdownAnswer,
   countAnswer,
@@ -35,6 +36,7 @@ const get = async <T>(
   const body: unknown = await response.json().catch(() => undefined)
   // Only now that the answer is complete, see there.
   noteVersion(client, response.headers.get('ETag'))
+  if (response.status === 422) throw new Error(m.query_too_broad())
   if (!response.ok) {
     const { data } = problem.safeParse(body)
     throw new Error(data?.error ?? `HTTP ${response.status}`)

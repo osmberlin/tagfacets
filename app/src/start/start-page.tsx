@@ -6,6 +6,7 @@ import { noun } from '@/analysis/share-sentence'
 import { useAnalysis, useDataset } from '@/analysis/use-analysis'
 import { fresh } from '@/api/fresh'
 import { countQuery, keysQuery } from '@/api/queries'
+import { ExperimentCallout } from '@/layout/experiment'
 import { DatasetMenu, TypesMenu } from '@/layout/heading'
 import { SiteFooter } from '@/layout/site-footer'
 import { SiteHeader } from '@/layout/site-header'
@@ -28,8 +29,9 @@ export const StartPage = () => {
   if (!dataset) return <UnknownDataset id={id ?? ''} datasets={datasets} />
   return (
     <div className="flex min-h-dvh flex-col">
-      <SiteHeader search={false} />
+      <SiteHeader search={false} experiment={false} />
       <main className="mx-auto w-full max-w-7xl flex-1 space-y-12 px-4 py-10 sm:px-6 sm:py-14">
+        <ExperimentCallout />
         <section>
           <h1 className="text-3xl font-bold tracking-tight text-balance sm:text-4xl">
             {m.start_title()}

@@ -1,6 +1,7 @@
 import { useDataset } from '@/analysis/use-analysis'
 import * as m from '@/paraglide/messages'
 import { formatDay } from '@/shared/format'
+import { REPOSITORY } from './experiment'
 
 export const SiteFooter = () => {
   const { dataset } = useDataset()
@@ -22,6 +23,16 @@ export const SiteFooter = () => {
           Taginfo
         </a>
         .
+      </p>
+      <p className="mt-1.5">
+        {m.footer_privacy()}{' '}
+        <a className="underline" href="https://www.osm-verkehrswende.org/contact">
+          {m.footer_imprint()}
+        </a>
+        {' · '}
+        <a className="underline" href={REPOSITORY}>
+          {m.footer_code()}
+        </a>
       </p>
     </footer>
   )

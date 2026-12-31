@@ -1,0 +1,7 @@
+{
+  "address": "https://experiment-tagfacets.osm-verkehrswende.org",
+  "ftpHost": "TODO.kasserver.com",
+  "ftpUser": "TODO",
+  "keychain": "tagfacets-ftp",
+  "datasets": ["germany", "berlin"]
+}
