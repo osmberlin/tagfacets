@@ -1,4 +1,7 @@
-# tagfacets
+# tagfacets (server version)
+
+> [!NOTE]
+> This branch is **set aside**. It holds the version for a real server, finished and tested, with HTTP API, MCP server and new data without a restart. The public site is an [experiment with fixed data](https://github.com/osmberlin/tagfacets) on the branch `main`. If that turns out useful, work continues here.
 
 Count any combination of OpenStreetMap tags, exactly and in milliseconds.
 
