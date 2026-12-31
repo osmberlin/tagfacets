@@ -124,17 +124,17 @@ In the KAS (administration of ALL-INKL.COM):
 2. **Certificate**: subdomain → SSL protection → Let's Encrypt.
 3. **Writing**: PHP must be able to write to the folder `cache` that FTP created. If not, the PHP error log says so.
 4. **FTP user** only for this site, with the folder `/<subdomain>/`. So a lost password cannot touch other sites.
-5. Put `address`, `ftpHost` and `ftpUser` into `scripts/release.config.json`. These are not secret.
+5. Put `address` into `scripts/release.config.json`. This file is public.
 
-### The password
+### The login
 
-It lies in the keychain of the Mac and nowhere else. This asks for it without showing it:
+Server, user and password lie in the keychain of the Mac and nowhere else: the server name of ALL-INKL.COM contains the account. This asks for the password without showing it:
 
 ```bash
-security add-generic-password -U -s tagfacets-ftp -a <ftpUser> -w
+security add-generic-password -U -s tagfacets-ftp -a <ftpUser> -j <account>.kasserver.com -w
 ```
 
-The script reads it from there and hands it to `curl` through a pipe, always over an encrypted connection.
+The script reads them from there and hands them to `curl` through a pipe, always over an encrypted connection.
 
 ## When something is wrong
 

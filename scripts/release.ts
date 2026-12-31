@@ -16,11 +16,9 @@ import { $ } from 'bun'
 const root = path.resolve(import.meta.dirname, '..')
 const out = path.join(root, 'release')
 const site = path.join(out, 'site')
-/** `release.config.json` is public: the password lies in the keychain of the Mac. `RELEASE_CONFIG` names another file, to rehearse. */
+/** `release.config.json` is public: server, user and password lie in the keychain of the Mac. `RELEASE_CONFIG` names another file, to rehearse. */
 const config: {
   address: string
-  ftpHost: string
-  ftpUser: string
   keychain: string
   datasets: string[]
 } = await Bun.file(
@@ -111,7 +109,8 @@ const preview = async () => {
  */
 const ftp = async (transfers: string[][], { quiet = false } = {}) => {
   const quoted = (text: string) => `"${text.replaceAll('\\', '\\\\').replaceAll('"', '\\"')}"`
-  const login = `user = ${quoted(`${config.ftpUser}:${await password()}`)}`
+  const { host, user, password } = await account()
+  const login = `user = ${quoted(`${user}:${password}`)}`
   const always = [
     'ssl-reqd',
     'silent',
@@ -124,7 +123,9 @@ const ftp = async (transfers: string[][], { quiet = false } = {}) => {
   const lines = transfers.map((options) =>
     [
       ...always,
-      ...options.map((option) => option.replace(/ = (.*)$/s, (_, value) => ` = ${quoted(value)}`)),
+      ...options
+        .map((option) => option.replace(`url = ${server}`, `url = ftp://${host}/`))
+        .map((option) => option.replace(/ = (.*)$/s, (_, value) => ` = ${quoted(value)}`)),
     ].join('\n'),
   )
   const run = await $`curl --fail-early --config - < ${new Response(lines.join('\nnext\n'))}`
@@ -134,18 +135,24 @@ const ftp = async (transfers: string[][], { quiet = false } = {}) => {
   if (run.exitCode !== 0 && !quiet) fail(`FTP: ${error}`)
   return { code: run.exitCode, text: run.stdout.toString(), error }
 }
-let known: string | undefined
-const password = async () => {
-  if (known !== undefined) return known
-  const stored =
-    await $`security find-generic-password -s ${config.keychain} -a ${config.ftpUser} -w`
-      .quiet()
-      .nothrow()
-  if (stored.exitCode !== 0)
-    fail('no password in the keychain, see "The password" in docs/release.md')
-  return (known = stored.text().replace(/\n$/, ''))
+let known: { host: string; user: string; password: string } | undefined
+/** The keychain entry has the user as account and the server as comment. */
+const account = async () => {
+  if (known) return known
+  const find = $`security find-generic-password -s ${config.keychain}`.quiet().nothrow()
+  const entry = (await find).stdout.toString()
+  const user = /"acct"<blob>="(.+)"/.exec(entry)?.[1]
+  const host = /"icmt"<blob>="(.+)"/.exec(entry)?.[1]
+  if (!user || !host)
+    return fail('no FTP login in the keychain, see "The login" in docs/release.md')
+  const secret = await $`security find-generic-password -s ${config.keychain} -a ${user} -w`
+    .quiet()
+    .nothrow()
+  if (secret.exitCode !== 0) fail('the keychain does not hand out the FTP password')
+  return (known = { host, user, password: secret.text().replace(/\n$/, '') })
 }
-const server = `ftp://${config.ftpHost}/`
+/** `ftp` puts the host in, so that only it needs the login. */
+const server = 'ftp://server/'
 const remote = (file: string) => server + file.split('/').map(encodeURIComponent).join('/')
 const command = (text: string) =>
   ftp([[`quote = ${text}`, `url = ${server}`, 'list-only', 'output = /dev/null']])
