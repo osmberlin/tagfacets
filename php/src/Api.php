@@ -81,7 +81,8 @@ final class Api
             header("ETag: $version");
         };
         $params = Params::parse($query, $known);
-        $seen = array_map(trim(...), explode(',', $_SERVER['HTTP_IF_NONE_MATCH'] ?? ''));
+        // Apache adds `-gzip` to the version when it compresses the answer.
+        $seen = array_map(trim(...), explode(',', str_replace('-gzip"', '"', $_SERVER['HTTP_IF_NONE_MATCH'] ?? '')));
         // Apache adds `-gzip` to the name of a compressed answer.
         if (in_array($version, str_replace('-gzip"', '"', $seen), true)) {
             $holds();
