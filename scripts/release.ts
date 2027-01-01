@@ -113,6 +113,8 @@ const ftp = async (transfers: string[][], { quiet = false } = {}) => {
   const login = `user = ${quoted(`${user}:${password}`)}`
   const always = [
     'ssl-reqd',
+    // With TLS 1.3, curl of macOS and the server of ALL-INKL.COM break off small files ("426").
+    'tls-max = 1.2',
     'silent',
     'show-error',
     'connect-timeout = 20',
