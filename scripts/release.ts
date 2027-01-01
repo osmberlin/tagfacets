@@ -243,6 +243,9 @@ const upload = async () => {
   // Loud, before anything else: wrong login, wrong host, certificate.
   await ftp([[`url = ${server}`, 'list-only']])
   const before = await readText('data/live')
+  // Without the right to read, the server says "not found" and this would look like the first release.
+  if (before === '' && (await list('data')).has('live'))
+    fail('the FTP user may not read: turn on "lesen" for it in the KAS')
 
   const isFirst = before === ''
 

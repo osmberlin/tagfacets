@@ -124,7 +124,7 @@ In the KAS (administration of ALL-INKL.COM):
 2. **DNS**: if the main domain points elsewhere (ours: GitHub Pages), the KAS sets no entry. Tools → DNS settings → new entry, type A, with the address of the web space from the start page.
 3. **Certificate**: subdomain → SSL protection → Let's Encrypt.
 4. **Writing**: PHP must be able to write to the folder `cache` that FTP created. If not, the PHP error log says so.
-5. **FTP user** only for this site, with the folder `/<subdomain>/`. So a lost password cannot touch other sites.
+5. **FTP user** only for this site, with the folder `/<subdomain>/`. So a lost password cannot touch other sites. It needs the rights to read, write and list.
 6. Put `address` into `scripts/release.config.json`. This file is public.
 
 ### The login
