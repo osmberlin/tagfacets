@@ -121,10 +121,11 @@ The app in the browser stays the new one. To go back to an earlier app, check ou
 In the KAS (administration of ALL-INKL.COM):
 
 1. **Subdomain**: create it with the folder `/<subdomain>/public/`, PHP 8.5.
-2. **Certificate**: subdomain → SSL protection → Let's Encrypt.
-3. **Writing**: PHP must be able to write to the folder `cache` that FTP created. If not, the PHP error log says so.
-4. **FTP user** only for this site, with the folder `/<subdomain>/`. So a lost password cannot touch other sites.
-5. Put `address` into `scripts/release.config.json`. This file is public.
+2. **DNS**: if the main domain points elsewhere (ours: GitHub Pages), the KAS sets no entry. Tools → DNS settings → new entry, type A, with the address of the web space from the start page.
+3. **Certificate**: subdomain → SSL protection → Let's Encrypt.
+4. **Writing**: PHP must be able to write to the folder `cache` that FTP created. If not, the PHP error log says so.
+5. **FTP user** only for this site, with the folder `/<subdomain>/`. So a lost password cannot touch other sites.
+6. Put `address` into `scripts/release.config.json`. This file is public.
 
 ### The login
 
