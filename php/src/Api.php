@@ -81,10 +81,9 @@ final class Api
             header("ETag: $version");
         };
         $params = Params::parse($query, $known);
-        // Apache adds `-gzip` to the version when it compresses the answer.
-        $seen = array_map(trim(...), explode(',', str_replace('-gzip"', '"', $_SERVER['HTTP_IF_NONE_MATCH'] ?? '')));
-        // Apache adds `-gzip` to the name of a compressed answer.
-        if (in_array($version, str_replace('-gzip"', '"', $seen), true)) {
+        // Apache adds the compression to the version: `-gzip`, or `-br` at ALL-INKL.COM.
+        $seen = preg_replace('/-(gzip|br|zstd|deflate)"/', '"', $_SERVER['HTTP_IF_NONE_MATCH'] ?? '') ?? '';
+        if (in_array($version, array_map(trim(...), explode(',', $seen)), true)) {
             $holds();
             http_response_code(304);
             return;
